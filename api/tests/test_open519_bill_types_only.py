@@ -113,6 +113,24 @@ def test_a_hawaii_governors_message_is_a_known_label_and_not_a_bill_type(
     assert PETITION in ids  # stored, and still there for a caller that does not ask
 
 
+def test_a_montana_draft_request_is_a_known_label_and_not_a_bill_type(papers, client):
+    # OPEN-1015: the Montana scraper labels an item with no bill number (an LC draft) "draft request"
+    with engine.begin() as c:
+        c.execute(
+            text(
+                "UPDATE opencivicdata_bill SET classification = '{draft request}' WHERE id = :id"
+            ),
+            {"id": PETITION},
+        )
+    assert "draft request" in bill_types.NOT_BILL_TYPES
+    with engine.connect() as conn:
+        assert bill_types.unknown_labels(conn) == []
+    ids, _ = _bill_list(client, bill_types_only="true")
+    assert PETITION not in ids
+    ids, _ = _bill_list(client)
+    assert PETITION in ids  # stored, and still there for a caller that does not ask
+
+
 def test_the_check_names_a_label_on_neither_list(papers, monkeypatch, capsys):
     with engine.connect() as conn:
         assert bill_types.unknown_labels(conn) == ["petition"]
