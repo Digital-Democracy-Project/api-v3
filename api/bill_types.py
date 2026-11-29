@@ -44,6 +44,8 @@ NOT_BILL_TYPES = (
     "order",  # OPEN-517/518: chamber and committee orders, precepts, rules orders
     "study request",  # OPEN-517/518 study orders; Louisiana's HSR 1 and HSR 2 (would not change the law if passed)
     "amendment",  # OPEN-509: Massachusetts amendment papers, listed under their real bill instead
+    "proclamation",  # OPEN-969: Hawaii's 596 Governor's Messages (GM), letters to the Legislature: appointments, notices
+    # of bills signed, withdrawals. The Hawaii scraper labels every GM so. Named here so the check does not flag it.
 )
 
 # For raw SQL over opencivicdata_bill aliased `b`. `::text[]` because the real column is varchar[] and the test
