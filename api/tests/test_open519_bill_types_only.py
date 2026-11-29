@@ -93,7 +93,9 @@ def test_the_lists_match_what_the_data_held_on_2026_11_10():
     assert "proposed bill" in bill_types.BILL_TYPES  # 339 real Massachusetts measures
 
 
-def test_a_hawaii_governors_message_is_a_known_label_and_not_a_bill_type(papers, client):
+def test_a_hawaii_governors_message_is_a_known_label_and_not_a_bill_type(
+    papers, client
+):
     # OPEN-969: the Hawaii scraper labels every Governor's Message (GM) "proclamation"
     with engine.begin() as c:
         c.execute(
