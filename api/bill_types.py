@@ -46,6 +46,9 @@ NOT_BILL_TYPES = (
     "amendment",  # OPEN-509: Massachusetts amendment papers, listed under their real bill instead
     "proclamation",  # OPEN-969: Hawaii's 596 Governor's Messages (GM): appointments, signing notices, withdrawals
     # (letters to the Legislature). The Hawaii scraper labels every GM so. Named here so the check does not flag it.
+    "draft request",  # OPEN-1015: Montana's legislative draft requests ("LC nnnn", 2,235 of 2,310 items of the 2027
+    # session): a request to draft a bill, not yet filed. The Montana scraper labels an item with no bill number so;
+    # once a number is assigned the numbered bill replaces it (OPEN-861). Kept, linked, not listed or counted as a bill.
 )
 
 # For raw SQL over opencivicdata_bill aliased `b`. `::text[]` because the real column is varchar[] and the test
