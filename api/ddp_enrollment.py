@@ -9,7 +9,7 @@ instead of each keeping a hand-edited copy. Read-only, and a trimmed view: no sc
 detail. The file is re-read when its mtime changes, so a `git pull` of the checkout is picked up without a restart.
 
 No `tier` (OPEN-520): the manifest is dropping it (OPEN-521, ddp-sync decides timing), and no reader of this route used
-it (the broker reads only `enrollment.replica_routing`). The loader reads only name, status, archive.enabled and the
+it (the broker reads `status`). The loader reads only name, status, archive.enabled and the
 enrollment block, so a manifest with or without `tier` (or `archive.scheduled`) is served the same.
 
 If the file is missing or not in the expected shape the answer is 503 with the reason, never an empty list: a
@@ -80,7 +80,7 @@ class JurisdictionEnrollment(BaseModel):
         ...,
         description=(
             "Every boolean under the manifest's `enrollment:` block, e.g. people_refresh, search_refresh, "
-            "embedding, cloud_path, api_smoke_test, qa_sweep, replica_routing, legbot_replica."
+            "embedding, cloud_path, api_smoke_test, qa_sweep, legbot_replica."
         ),
     )
     chambers: Chambers = Field(

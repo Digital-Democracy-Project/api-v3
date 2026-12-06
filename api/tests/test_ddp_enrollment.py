@@ -18,7 +18,7 @@ TWO_HOUSES = {
 
 def _entry(status="live", tier="secondary", archive=True, scheduled=None, **enrollment):
     """One manifest entry. tier=None leaves `tier` out (the shape after OPEN-521); `scheduled` is set only if given."""
-    base = {"people_refresh": True, "search_refresh": False, "replica_routing": True}
+    base = {"people_refresh": True, "search_refresh": False, "legbot_replica": True}
     base.update(enrollment)
     entry = {
         "name": "Somewhere",
@@ -43,7 +43,7 @@ def manifest(tmp_path, monkeypatch):
         yaml.safe_dump(
             {
                 "nc": _entry("probing"),
-                "US": _entry(tier="primary", replica_routing=False),
+                "US": _entry(tier="primary", legbot_replica=False),
             }
         )
     )
@@ -63,11 +63,11 @@ def test_serves_every_jurisdiction_with_its_features(client, manifest):
         "enrollment": {
             "people_refresh": True,
             "search_refresh": False,
-            "replica_routing": True,
+            "legbot_replica": True,
         },
         "chambers": TWO_HOUSES,
     }
-    assert body["jurisdictions"]["us"]["enrollment"]["replica_routing"] is False
+    assert body["jurisdictions"]["us"]["enrollment"]["legbot_replica"] is False
     assert body["manifest_mtime"].endswith("Z") or "+00:00" in body["manifest_mtime"]
 
 
@@ -94,7 +94,7 @@ EXPECTED_PA = {
     "enrollment": {
         "people_refresh": True,
         "search_refresh": False,
-        "replica_routing": True,
+        "legbot_replica": True,
     },
     "chambers": TWO_HOUSES,
 }
@@ -105,7 +105,7 @@ EXPECTED_NE = {
     "enrollment": {
         "people_refresh": True,
         "search_refresh": False,
-        "replica_routing": False,
+        "legbot_replica": False,
     },
     "chambers": TWO_HOUSES,
 }
@@ -126,7 +126,7 @@ def test_a_manifest_with_tier_and_archive_scheduled_is_served_without_tier(
                 tier="secondary",
                 archive=False,
                 scheduled=False,
-                replica_routing=False,
+                legbot_replica=False,
             ),
         },
     )
@@ -143,10 +143,27 @@ def test_a_manifest_without_tier_or_archive_scheduled_is_served(
         monkeypatch,
         {
             "pa": _entry(tier=None),
-            "ne": _entry("scraping", tier=None, archive=False, replica_routing=False),
+            "ne": _entry("scraping", tier=None, archive=False, legbot_replica=False),
         },
     )
     assert served == {"pa": EXPECTED_PA, "ne": EXPECTED_NE}
+
+
+def test_a_manifest_with_or_without_the_retired_replica_routing_field_is_served(
+    client, tmp_path, monkeypatch
+):
+    """OPEN-1329: replica_routing is being removed from the manifest. Without it the answer is 200 and has no such key;
+    an older manifest that still carries it is also 200 (every boolean in `enrollment:` is passed through, no 503)."""
+    without = _serve(client, tmp_path, monkeypatch, {"pa": _entry(tier=None)})
+    assert "replica_routing" not in without["pa"]["enrollment"]
+    assert without["pa"] == EXPECTED_PA
+    with_field = _serve(
+        client, tmp_path, monkeypatch, {"pa": _entry(tier=None, replica_routing=True)}
+    )
+    assert with_field["pa"]["enrollment"] == {
+        **EXPECTED_PA["enrollment"],
+        "replica_routing": True,
+    }
 
 
 def test_a_changed_file_is_picked_up_without_a_restart(client, manifest):
@@ -214,7 +231,7 @@ def test_a_missing_manifest_is_503_naming_the_reason_not_an_empty_list(
         "just a string",
         "{}",
         yaml.safe_dump({"nc": {"name": "x"}}),
-        yaml.safe_dump({"nc": _entry(replica_routing="yes")}),
+        yaml.safe_dump({"nc": _entry(legbot_replica="yes")}),
     ],
 )
 def test_an_unreadable_or_misshapen_manifest_is_503(
