@@ -49,19 +49,25 @@ def _doc_id(bill_identifier, source_url):
 
 
 @contextmanager
-def _temp_bill(identifier, versions):
+def _temp_bill(identifier, versions, session_and_organization=None):
     """Create an Ohio 2021 bill. `versions` is a list of (note, [(url, media_type, raw_text)]);
-    a link whose raw_text is None gets no archived document. Deleted again on exit."""
+    a link whose raw_text is None gets no archived document. Deleted again on exit.
+    `session_and_organization` (legislative session id, organization id) puts the bill elsewhere
+    (OPEN-1414: another state), the caller owning those rows."""
     db = TestingSessionLocal()
     template = db.query(Bill).filter(Bill.identifier == "HB 9106").one()
+    session_id, organization_id = session_and_organization or (
+        template.legislative_session_id,
+        template.from_organization_id,
+    )
     bill_id = f"ocd-bill/{uuid.uuid4()}"
     try:
         bill = Bill(
             id=bill_id,
             identifier=identifier,
             title="Temp bill",
-            legislative_session_id=template.legislative_session_id,
-            from_organization_id=template.from_organization_id,
+            legislative_session_id=session_id,
+            from_organization_id=organization_id,
             subject=[],
             classification=["bill"],
             extras={},

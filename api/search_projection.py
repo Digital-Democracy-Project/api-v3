@@ -26,9 +26,9 @@ from .bill_version_flag import flag_column_present
 from .document_choice import preferred_document
 from openstates.utils.version_ordering import (
     STAGE_UNKNOWN,
-    note_stage,
     origin_chamber,
     version_sort_key,
+    version_stage,
 )
 
 # Measured 2026-09-29: the largest archived document is 7.0M characters and still parses
@@ -322,7 +322,11 @@ def pick_current_docs(rows) -> Dict[str, int]:
             jurisdiction_by_bill[bill_id] = rest[2]
     docs_by_version: Dict[tuple, list] = {}
     for doc_id, bill_id, note, date, media_type, _n_chars, *rest in rows:
-        if note_stage(note or "")[0] == STAGE_UNKNOWN:
+        # OPEN-1414: the state-aware reading, as the bill page reads it (and as version_sort_key below does).
+        if (
+            version_stage(jurisdiction_by_bill.get(bill_id), note or "")[0]
+            == STAGE_UNKNOWN
+        ):
             continue
         docs_by_version.setdefault((bill_id, note or "", date or ""), []).append(
             (doc_id, media_type, rest[0] if rest else None)

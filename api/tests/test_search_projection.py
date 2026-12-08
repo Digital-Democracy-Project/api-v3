@@ -876,7 +876,7 @@ def test_whitespace_only_xml_does_not_take_the_place_of_the_pdf(world):
 
 
 def test_pick_current_docs_ignores_unclassifiable_notes():
-    assert sp.STAGE_UNKNOWN == sp.note_stage("zzz unrecognised")[0]
+    assert sp.STAGE_UNKNOWN == sp.version_stage(None, "zzz unrecognised")[0]
     docs = [
         _doc(1, "only-unknown", "zzz unrecognised"),
         _doc(2, "mixed", "zzz unrecognised"),
