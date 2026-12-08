@@ -341,8 +341,10 @@ class BillDocumentOrVersion(BaseModel):
         None,
         example="amendment",
         description=(
-            "DDP: version_ordering.note_stage()'s classification: introduced, amendment, "
-            "chamber_passage, final_passage, enacted, or unknown. Single-bill detail only."
+            "DDP: version_ordering's classification (version_stage(), the state-aware reading of the "
+            "note): introduced, amendment, chamber_passage, final_passage, enacted, current_text "
+            "(a state that publishes only the bill's current text), or unknown. "
+            "Single-bill detail only."
         ),
     )
     version_ordinal: Optional[int] = Field(

@@ -15,10 +15,10 @@ API_DIR = pathlib.Path(__file__).resolve().parents[1]
 
 def test_routes_use_core_module():
     assert bills.version_sort_key is core.version_sort_key
-    assert bills.note_stage is core.note_stage
+    assert bills.version_stage is core.version_stage
     assert bills.origin_chamber is core.origin_chamber
     assert search_projection.version_sort_key is core.version_sort_key
-    assert search_projection.note_stage is core.note_stage
+    assert search_projection.version_stage is core.version_stage
 
 
 def test_no_local_copy():

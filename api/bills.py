@@ -9,13 +9,14 @@ from openstates.utils.transformers import fix_bill_id
 from openstates.utils.version_ordering import (
     STAGE_AMENDMENT,
     STAGE_CHAMBER_PASSAGE,
+    STAGE_CURRENT_TEXT,
     STAGE_ENACTED,
     STAGE_FINAL_PASSAGE,
     STAGE_INTRODUCED,
     STAGE_UNKNOWN,
-    note_stage,
     origin_chamber,
     version_sort_key,
+    version_stage,
 )
 from .db import SessionLocal, get_db, models
 from .schemas import Bill
@@ -36,13 +37,19 @@ from .document_choice import preferred_document
 
 # DDP: stable, human-readable names for version_ordering's numeric stages, exposed as
 # `version_stage` so consumers (ddp-sync's knowledge-base embedding hook) carry the
-# classifier's own answer instead of re-implementing note_stage().
+# classifier's own answer instead of re-implementing note_stage(). Read through version_stage(),
+# the state-aware reading (OPEN-1414): a state's own rule in core (Tennessee's "Current Version",
+# OPEN-1407) gives a stage where note_stage() alone gives none; for every other note it is note_stage().
+# A new core stage needs its label here: STAGE_LABELS[...] is indexed with whatever version_stage() returns.
 STAGE_LABELS = {
     STAGE_INTRODUCED: "introduced",
     STAGE_AMENDMENT: "amendment",
     STAGE_CHAMBER_PASSAGE: "chamber_passage",
     STAGE_FINAL_PASSAGE: "final_passage",
     STAGE_ENACTED: "enacted",
+    # OPEN-1414: a state that publishes only the bill's current text (core's STAGE_CURRENT_TEXT, Tennessee).
+    # It has a stage (placed, sorted last by version_sort_key) but is no fixed step of the bill's life.
+    STAGE_CURRENT_TEXT: "current_text",
     STAGE_UNKNOWN: "unknown",
 }
 
@@ -243,11 +250,17 @@ class BillPagination(Pagination):
         db = object_session(data)
         stored, flagged = cls._stored_version_values(db, data)
 
+        jurisdiction_name = data.legislative_session.jurisdiction.name
+
+        def stage_of(version):
+            # OPEN-1414: the state-aware reading, the one version_sort_key below uses.
+            return version_stage(jurisdiction_name, version.note)[0]
+
         def unplaced(version):
             # A note the stage classifier cannot place, or a document the archiver flagged as
             # not a bill version (OPEN-422): both stay out of latest/previous and the lineage.
             return (
-                note_stage(version.note)[0] == STAGE_UNKNOWN
+                stage_of(version) == STAGE_UNKNOWN
                 or (version.note, version.date) in flagged
             )
 
@@ -292,7 +305,7 @@ class BillPagination(Pagination):
                 v.date,
                 [link.url for link in v.links],
                 origin_chamber(data.identifier),
-                data.legislative_session.jurisdiction.name,
+                jurisdiction_name,
             ),
         )
 
@@ -312,7 +325,7 @@ class BillPagination(Pagination):
             # just produced, so consumers never re-derive either (classifiable versions only).
             version_obj = obj.versions[list(data.versions).index(version)]
             cls._set_clean_fields(version_obj, version, row, True, stored)
-            version_obj.version_stage = STAGE_LABELS[note_stage(version.note)[0]]
+            version_obj.version_stage = STAGE_LABELS[stage_of(version)]
             version_obj.version_ordinal = ordinal
 
         # SYNC-16: ddp-sync's local_openstates_client.py used to re-derive "latest"/
