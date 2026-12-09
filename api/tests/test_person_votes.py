@@ -304,7 +304,9 @@ def test_sources_are_returned_as_stored_and_empty_when_none(client):
     sources = {r["vote_event"]["id"]: r["vote_event"]["sources"] for r in rows}
     assert sorted(sources["ocd-vote/p481-a"], key=lambda s: s["url"]) == [
         {"url": "https://example.org/rollcall/a", "note": "House journal"},
-        {"url": "https://legiscan.example/vote/a"},  # null note is left out, as on /bills
+        {
+            "url": "https://legiscan.example/vote/a"
+        },  # null note is left out, as on /bills
     ]
     assert all(v == [] for k, v in sources.items() if k != "ocd-vote/p481-a")
 
