@@ -14,6 +14,7 @@ from ..db.models import (
     PersonVote,
     VoteCount,
     VoteEvent,
+    VoteSource,
 )
 
 ADAMS = (
@@ -31,6 +32,11 @@ ADAMS_ORDER = [
     "ocd-vote/p481-b",
     "ocd-vote/p481-a",
     "ocd-vote/p481-ne",  # 2025-01-01, Nebraska
+]
+# OPEN-1424: event "a" has two stored sources, every other event none
+A_SOURCES = [
+    ("https://example.org/rollcall/a", "House journal"),
+    ("https://legiscan.example/vote/a", None),
 ]
 ADAMS_COUNTS = {"yes": 2, "no": 1, "absent": 1, "abstain": 1}
 
@@ -103,7 +109,7 @@ def person_vote_data():
         oh_bill, ne_bill = bill("ohio"), bill("nebraska")
         db.flush()
 
-        def event(suffix, date, key, bill_obj, votes):
+        def event(suffix, date, key, bill_obj, votes, sources=()):
             ev = add(
                 VoteEvent(
                     id=f"ocd-vote/p481-{suffix}",
@@ -120,6 +126,8 @@ def person_vote_data():
             )
             db.flush()
             add(VoteCount(vote_event_id=ev.id, option="yes", value=7))
+            for url, note in sources:
+                add(VoteSource(vote_event_id=ev.id, url=url, note=note))
             for voter_id, option, name in votes:
                 add(
                     PersonVote(
@@ -136,6 +144,7 @@ def person_vote_data():
             "ohio",
             oh_bill,
             [(ADAMS, "yes", "Adams"), (BERRI, "no", "Berri")],
+            sources=A_SOURCES,
         )
         event("b", "2026-03-01", "ohio", oh_bill, [(ADAMS, "no", "Adams")])
         event("c", "2026-03-01", "ohio", oh_bill, [(ADAMS, "yes", "Adams")])
@@ -288,3 +297,25 @@ def test_session_filter(client):
     response = _get(client, session=ne_session, per_page=50)
     assert "ocd-vote/p481-ne" in _event_ids(response)
     assert _event_ids(_get(client, session="no-such-session")) == []
+
+
+def test_sources_are_returned_as_stored_and_empty_when_none(client):
+    rows = _get(client, per_page=50).json()["results"]
+    sources = {r["vote_event"]["id"]: r["vote_event"]["sources"] for r in rows}
+    assert sorted(sources["ocd-vote/p481-a"], key=lambda s: s["url"]) == [
+        {"url": "https://example.org/rollcall/a", "note": "House journal"},
+        {
+            "url": "https://legiscan.example/vote/a"
+        },  # null note is left out, as on /bills
+    ]
+    assert all(v == [] for k, v in sources.items() if k != "ocd-vote/p481-a")
+
+
+def test_sources_cost_one_query_not_one_per_vote(client):
+    from .conftest import query_logger
+
+    _get(client, per_page=50)
+    # person check, page, count, sources, counts, summary: fixed, whatever the number of votes
+    five_votes = query_logger.count
+    _get(client, per_page=1)
+    assert five_votes == query_logger.count
