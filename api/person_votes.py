@@ -22,7 +22,7 @@ from sqlalchemy.orm import contains_eager, joinedload, selectinload
 from .auth import apikey_auth
 from .db import SessionLocal, get_db, models
 from .pagination import Pagination, PaginationMeta
-from .schemas import CompactJurisdiction, Organization, VoteCount
+from .schemas import CompactJurisdiction, Link, Organization, VoteCount
 from .utils import jurisdiction_filter
 
 # shown even when zero, so a page can print "0 no" without guessing which keys exist
@@ -49,6 +49,8 @@ class PersonVoteEvent(BaseModel):
     identifier: Optional[str] = Field(None, example="HV #3312")
     organization: Optional[Organization]
     counts: List[VoteCount]
+    # OPEN-1424: as stored, the same shape as votes.sources on GET /bills?include=votes
+    sources: List[Link] = []
 
     class Config:
         orm_mode = True
@@ -151,8 +153,10 @@ async def person_votes(
     shuffle). `person_id` is the person's full id, `ocd-person/<uuid>`.
 
     Each row has the person's own `option` and the name as printed, the vote event with its
-    totals, and a compact `bill` (null for a vote that is not on a bill). The first page also
-    carries `summary.counts`, the person's votes by option over every page.
+    totals and its `sources` (`[{url, note}]`, every source link stored for the vote event,
+    the same as `votes.sources` in `GET /bills?include=votes`; `[]` where none is stored), and a
+    compact `bill` (null for a vote that is not on a bill). The first page also carries
+    `summary.counts`, the person's votes by option over every page.
 
     An unknown person is a 404. A known person with no votes is an empty page.
 
@@ -168,6 +172,7 @@ async def person_votes(
             contains_eager(models.PersonVote.vote_event).options(
                 joinedload(models.VoteEvent.organization),
                 selectinload(models.VoteEvent.counts),
+                selectinload(models.VoteEvent.sources),
                 joinedload(models.VoteEvent.bill)
                 .joinedload(models.Bill.legislative_session)
                 .joinedload(models.LegislativeSession.jurisdiction),
