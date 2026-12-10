@@ -314,7 +314,7 @@ def pick_current_docs(rows) -> Dict[str, int]:
     urls_by_version: Dict[tuple, list] = {}
     origin_by_bill: Dict[str, Optional[str]] = {}
     jurisdiction_by_bill: Dict[str, Optional[str]] = {}
-    text_by_version: Dict[tuple, Optional[str]] = {}
+    text_by_version: Dict[tuple, tuple] = {}  # version -> (doc id, opening text)
     for doc_id, bill_id, note, date, media_type, _n_chars, *rest in rows:
         urls_by_version.setdefault((bill_id, note or "", date or ""), []).append(
             rest[0] if rest else None
@@ -324,8 +324,11 @@ def pick_current_docs(rows) -> Dict[str, int]:
         if len(rest) > 2:
             jurisdiction_by_bill[bill_id] = rest[2]
         # OPEN-1498: the opening of the page text, read only for a state that reads its stage from it (else NULL).
+        # A version with several documents takes the newest one's, whatever the row order (the tie rule below).
         if len(rest) > 3 and rest[3]:
-            text_by_version.setdefault((bill_id, note or "", date or ""), rest[3])
+            key = (bill_id, note or "", date or "")
+            if key not in text_by_version or doc_id > text_by_version[key][0]:
+                text_by_version[key] = (doc_id, rest[3])
     docs_by_version: Dict[tuple, list] = {}
     for doc_id, bill_id, note, date, media_type, _n_chars, *rest in rows:
         # OPEN-1414: the state-aware reading, as the bill page reads it (and as version_sort_key below does).
@@ -333,7 +336,7 @@ def pick_current_docs(rows) -> Dict[str, int]:
             version_stage(
                 jurisdiction_by_bill.get(bill_id),
                 note or "",
-                text_by_version.get((bill_id, note or "", date or "")),
+                text_by_version.get((bill_id, note or "", date or ""), (None, None))[1],
             )[0]
             == STAGE_UNKNOWN
         ):
@@ -353,7 +356,7 @@ def pick_current_docs(rows) -> Dict[str, int]:
                 urls_by_version[version],
                 origin_by_bill.get(bill_id),
                 jurisdiction_by_bill.get(bill_id),
-                text_by_version.get(version),
+                text_by_version.get(version, (None, None))[1],
             ),
             max(d[0] for d in docs),
         )

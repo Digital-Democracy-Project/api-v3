@@ -189,3 +189,19 @@ def test_search_orders_sc_printings_of_one_day_by_the_stage_read_from_their_page
     ]
     assert search_projection.pick_current_docs(rows) == {"b": 1}
     assert search_projection.pick_current_docs(rows[::-1]) == {"b": 1}
+
+
+def test_search_reads_the_newest_document_of_a_version_whatever_the_row_order():
+    # two documents of one version with different headings: the newer one's text places it
+    rows = [
+        _row(1, "b", "04/16/2025", SC, COVER_SHEET),  # no heading: unplaced
+        _row(2, "b", "04/16/2025", SC, INTRODUCED),
+    ]
+    assert search_projection.pick_current_docs(rows) == {"b": 2}
+    assert search_projection.pick_current_docs(rows[::-1]) == {"b": 2}
+    older_heading = [
+        _row(1, "b", "04/16/2025", SC, INTRODUCED),
+        _row(2, "b", "04/16/2025", SC, COVER_SHEET),
+    ]
+    assert search_projection.pick_current_docs(older_heading) == {}
+    assert search_projection.pick_current_docs(older_heading[::-1]) == {}
