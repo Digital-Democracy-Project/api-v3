@@ -24,6 +24,7 @@ from sqlalchemy.engine import Connection
 
 from .bill_version_flag import flag_column_present
 from .document_choice import preferred_document
+from .version_text import TEXT_HEAD_CHARS, text_states
 from openstates.utils.version_ordering import (
     STAGE_UNKNOWN,
     origin_chamber,
@@ -169,7 +170,8 @@ STALE_COUNT_SQL = text("SELECT count(*) " + _STALE_FROM_WHERE)
 
 _DOCS_SQL = """
     SELECT d.id, d.bill_id, d.version_note, d.version_date, d.media_type,
-           char_length(d.raw_text) AS n_chars, d.source_url, b.identifier, j.name
+           char_length(d.raw_text) AS n_chars, d.source_url, b.identifier, j.name,
+           CASE WHEN j.name = ANY(CAST(:text_states AS varchar[])) THEN left(d.raw_text, :text_head) END
     FROM ddp_bill_version_document d
     JOIN opencivicdata_bill b ON b.id = d.bill_id
     JOIN opencivicdata_legislativesession sess ON sess.id = b.legislative_session_id
@@ -312,6 +314,7 @@ def pick_current_docs(rows) -> Dict[str, int]:
     urls_by_version: Dict[tuple, list] = {}
     origin_by_bill: Dict[str, Optional[str]] = {}
     jurisdiction_by_bill: Dict[str, Optional[str]] = {}
+    text_by_version: Dict[tuple, tuple] = {}  # version -> (doc id, opening text)
     for doc_id, bill_id, note, date, media_type, _n_chars, *rest in rows:
         urls_by_version.setdefault((bill_id, note or "", date or ""), []).append(
             rest[0] if rest else None
@@ -320,11 +323,21 @@ def pick_current_docs(rows) -> Dict[str, int]:
             origin_by_bill[bill_id] = origin_chamber(rest[1])
         if len(rest) > 2:
             jurisdiction_by_bill[bill_id] = rest[2]
+        # OPEN-1498: the opening of the page text, read only for a state that reads its stage from it (else NULL).
+        # A version with several documents takes the newest one's, whatever the row order (the tie rule below).
+        if len(rest) > 3 and rest[3]:
+            key = (bill_id, note or "", date or "")
+            if key not in text_by_version or doc_id > text_by_version[key][0]:
+                text_by_version[key] = (doc_id, rest[3])
     docs_by_version: Dict[tuple, list] = {}
     for doc_id, bill_id, note, date, media_type, _n_chars, *rest in rows:
         # OPEN-1414: the state-aware reading, as the bill page reads it (and as version_sort_key below does).
         if (
-            version_stage(jurisdiction_by_bill.get(bill_id), note or "")[0]
+            version_stage(
+                jurisdiction_by_bill.get(bill_id),
+                note or "",
+                text_by_version.get((bill_id, note or "", date or ""), (None, None))[1],
+            )[0]
             == STAGE_UNKNOWN
         ):
             continue
@@ -343,6 +356,7 @@ def pick_current_docs(rows) -> Dict[str, int]:
                 urls_by_version[version],
                 origin_by_bill.get(bill_id),
                 jurisdiction_by_bill.get(bill_id),
+                text_by_version.get(version, (None, None))[1],
             ),
             max(d[0] for d in docs),
         )
@@ -444,7 +458,14 @@ def _refresh_one(
                 ]
                 if not ids:
                     break
-                doc_rows = conn.execute(docs_sql, {"bill_ids": ids}).fetchall()
+                doc_rows = conn.execute(
+                    docs_sql,
+                    {
+                        "bill_ids": ids,
+                        "text_states": text_states(),
+                        "text_head": TEXT_HEAD_CHARS,
+                    },
+                ).fetchall()
                 picks = pick_current_docs(doc_rows)
                 chars_by_doc = {r[0]: r[5] for r in doc_rows}
                 taken = _within_text_budget(ids, picks, chars_by_doc)
