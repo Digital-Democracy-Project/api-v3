@@ -23,6 +23,7 @@ from .schemas import Bill
 from .pagination import Pagination
 from .auth import apikey_auth
 from .utils import jurisdiction_filter
+from .version_text import reads_text
 from .bill_version_flag import (
     baseline_column_present,
     flag_column_present,
@@ -252,9 +253,20 @@ class BillPagination(Pagination):
 
         jurisdiction_name = data.legislative_session.jurisdiction.name
 
+        # OPEN-1498: a state that reads a version's stage from its page text (South Carolina's dated printings) is
+        # given each version's archived text; every other state is read from the note alone, as before, and no row is
+        # looked up for it.
+        texts = {}
+        if reads_text(jurisdiction_name):
+            for version in data.versions:
+                row = cls._archived_row_for(db, data, version)
+                texts[id(version)] = row.raw_text if row is not None else None
+
         def stage_of(version):
             # OPEN-1414: the state-aware reading, the one version_sort_key below uses.
-            return version_stage(jurisdiction_name, version.note)[0]
+            return version_stage(
+                jurisdiction_name, version.note, texts.get(id(version))
+            )[0]
 
         def unplaced(version):
             # A note the stage classifier cannot place, or a document the archiver flagged as
@@ -306,6 +318,7 @@ class BillPagination(Pagination):
                 [link.url for link in v.links],
                 origin_chamber(data.identifier),
                 jurisdiction_name,
+                texts.get(id(v)),
             ),
         )
 
