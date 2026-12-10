@@ -12,6 +12,7 @@ from . import (
     bills,
     committees,
     events,
+    ddp_bill_counts,
     ddp_search,
     ddp_embedding,
     ddp_enrollment,
@@ -30,6 +31,7 @@ app.include_router(bills.router)
 app.include_router(committees.router)
 app.include_router(events.router)
 app.include_router(ddp_search.router)
+app.include_router(ddp_bill_counts.router)
 app.include_router(ddp_embedding.router)
 app.include_router(ddp_sitemap.router)
 app.include_router(ddp_enrollment.router)
