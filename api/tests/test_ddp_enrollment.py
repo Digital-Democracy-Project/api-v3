@@ -359,3 +359,96 @@ def test_a_missing_or_misshapen_chambers_block_is_503(
     response = client.get(URL)
     assert response.status_code == 503
     assert "'ne' is not in the expected shape" in response.json()["detail"]
+
+
+# --- OPEN-1641: a jurisdiction's map layers and seat names (manifest `layers:`, ddp-open-states OPEN-1640) ---
+
+DC_LAYERS = [
+    {
+        "id": "council",
+        "label": "Council wards",
+        "id_pattern": "^DC000(?P<n>[1-8])C$",
+        "drawn": [f"DC000{n}C" for n in range(1, 9)],
+        "seat_label": "Ward {n}",
+        "shared_seat": {"id": "DC0000C", "label": "At-large"},
+    }
+]
+COUNCIL = {"unicameral": True, "upper": "Council", "lower": None}
+
+
+def _dc_entry(layers):
+    entry = _entry("probing", tier=None)
+    entry["chambers"] = dict(COUNCIL)
+    if layers is not None:
+        entry["layers"] = layers
+    return entry
+
+
+def test_layers_are_served_for_the_jurisdiction_that_has_them_and_absent_for_the_others(
+    client, tmp_path, monkeypatch
+):
+    served = _serve(
+        client,
+        tmp_path,
+        monkeypatch,
+        {"dc": _dc_entry(DC_LAYERS), "nc": _entry(tier=None)},
+    )
+    assert served["dc"]["layers"] == DC_LAYERS  # as written, in the manifest's order
+    assert served["dc"]["chambers"] == COUNCIL  # `lower: null` is still served
+    assert "layers" not in served["nc"]  # absent, not null
+    assert set(served["nc"]) == {"name", "status", "archive", "enrollment", "chambers"}
+
+
+def test_a_layer_without_a_shared_seat_has_no_shared_seat_key(
+    client, tmp_path, monkeypatch
+):
+    layer = dict(DC_LAYERS[0])
+    del layer["shared_seat"]
+    served = _serve(client, tmp_path, monkeypatch, {"dc": _dc_entry([layer])})
+    assert served["dc"]["layers"] == [layer]
+    assert "shared_seat" not in served["dc"]["layers"][0]
+
+
+def test_a_layers_null_or_an_entry_without_it_serves_no_layers_key(
+    client, tmp_path, monkeypatch
+):
+    entry = _dc_entry(None)
+    entry["layers"] = None
+    served = _serve(client, tmp_path, monkeypatch, {"dc": entry})
+    assert "layers" not in served["dc"]
+
+
+@pytest.mark.parametrize(
+    "layers",
+    [
+        "council",
+        ["council"],
+        [{k: v for k, v in DC_LAYERS[0].items() if k != "label"}],
+        [dict(DC_LAYERS[0], drawn="DC0001C")],
+        [dict(DC_LAYERS[0], drawn=["DC0001C", 2])],
+        [dict(DC_LAYERS[0], seat_label=3)],
+        [dict(DC_LAYERS[0], shared_seat={"id": "DC0000C"})],
+        [dict(DC_LAYERS[0], shared_seat="DC0000C")],
+    ],
+)
+def test_a_misshapen_layers_block_is_503(client, tmp_path, monkeypatch, layers):
+    path = tmp_path / "jurisdictions.yaml"
+    path.write_text(yaml.safe_dump({"dc": _dc_entry(layers)}))
+    monkeypatch.setenv(ddp_enrollment.MANIFEST_ENV, str(path))
+    ddp_enrollment._cache.clear()
+    response = client.get(URL)
+    assert response.status_code == 503
+    assert "'dc' is not in the expected shape" in response.json()["detail"]
+
+
+def test_the_real_manifest_serves_dc_layers():
+    """Reads ddp-open-states' own jurisdictions.yaml when it sits next to this checkout (skipped otherwise): D.C.'s
+    wards are drawn and the at-large seat is not."""
+    path = os.environ.get("DDP_REAL_MANIFEST")
+    if not path or not os.path.exists(path):
+        pytest.skip("DDP_REAL_MANIFEST not set")
+    _, parsed = ddp_enrollment._load(path)
+    (layer,) = parsed["dc"]["layers"]
+    assert layer["drawn"] == [f"DC000{n}C" for n in range(1, 9)]
+    assert layer["shared_seat"]["id"] == "DC0000C"
+    assert all("layers" not in row for code, row in parsed.items() if code != "dc")

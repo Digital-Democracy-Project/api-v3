@@ -31,11 +31,21 @@ and whose `lower` is null) is served as it is, so the website and ddp-sync stop 
 The manifest's validator requires the block on every entry, so a manifest without it (or with a misshapen one) is not
 in the expected shape: 503. Release order: the manifest first on each host, then this; a rollback goes the other way
 (this first, then the manifest).
+
+Layers and seat names (OPEN-1641, PLAN-municipal-pilot-dc.md section 5 Option B, section 8 Phase 1(c)): an entry's
+optional `layers` list (ddp-open-states OPEN-1640: the map layers a jurisdiction has, which ids the map draws, how
+a seat is named; D.C.'s council wards first) is served as `layers`, in the manifest's own order and field names. Only a
+jurisdiction whose entry has the block gets the key: for every other jurisdiction the JSON is exactly what it was (no
+`layers: null`). A block that is not a list of the expected shape is a 503, as for `chambers`. `id_pattern` is a Python
+regular expression (the seat number is the named group `(?P<n>...)`); a JavaScript reader writes it `(?<n>...)`. The
+rules between the fields are the manifest validator's. Release order: either; a manifest with `layers` read by an older
+api-v3 is served without it (the loader reads only what it names), and a newer api-v3 reading a manifest without it
+serves what it always did.
 """
 import datetime
 import os
 import threading
-from typing import Dict, Optional
+from typing import Dict, List, Optional
 
 import yaml
 from fastapi import APIRouter, Depends, HTTPException
@@ -68,6 +78,40 @@ class Chambers(BaseModel):
     )
 
 
+class SharedSeat(BaseModel):
+    id: str = Field(
+        ...,
+        example="DC0000C",
+        description="The seat every voter shares; the map does not draw it",
+    )
+    label: str = Field(..., example="At-large")
+
+
+class Layer(BaseModel):
+    id: str = Field(
+        ...,
+        example="council",
+        description="The layer's name (the broker's layer vocabulary; also its outline file stem)",
+    )
+    label: str = Field(
+        ..., example="Council wards", description="The layer toggle's text"
+    )
+    id_pattern: str = Field(
+        ...,
+        example="^DC000(?P<n>[1-8])C$",
+        description="Regular expression every district id of the layer matches; group n is the seat number",
+    )
+    drawn: List[str] = Field(
+        ..., description="The district ids the map draws (each matches id_pattern)"
+    )
+    seat_label: str = Field(
+        ..., example="Ward {n}", description="A seat's name; {n} is the seat number"
+    )
+    shared_seat: Optional[SharedSeat] = Field(
+        None, description="A seat every voter shares that is not drawn; absent if none"
+    )
+
+
 class JurisdictionEnrollment(BaseModel):
     name: str = Field(..., example="North Carolina")
     status: str = Field(
@@ -85,6 +129,10 @@ class JurisdictionEnrollment(BaseModel):
     )
     chambers: Chambers = Field(
         ..., description="The legislature's own chamber names (manifest `chambers:`)"
+    )
+    layers: Optional[List[Layer]] = Field(
+        None,
+        description="The map layers and seat names (manifest `layers:`); the key is absent when the entry has none",
     )
 
 
@@ -109,6 +157,37 @@ def _chambers(block):
     if not isinstance(upper, str) or not (lower is None or isinstance(lower, str)):
         raise TypeError("chamber names must be text (lower may be null)")
     return {"unicameral": unicameral, "upper": upper, "lower": lower}
+
+
+def _layers(block):
+    """The manifest's `layers` list (OPEN-1641). Only the shape is checked here, as for `chambers`; the rules between
+    the fields (ids match the pattern, the shared seat is not drawn) are the manifest validator's."""
+    if not isinstance(block, list):
+        raise TypeError("layers is not a list")
+    layers = []
+    for layer in block:
+        if not isinstance(layer, dict):
+            raise TypeError("a layer is not a mapping")
+        out = {}
+        for key in ("id", "label", "id_pattern", "seat_label"):
+            if not isinstance(layer[key], str):
+                raise TypeError(f"layer {key} must be text")
+            out[key] = layer[key]
+        drawn = layer["drawn"]
+        if not isinstance(drawn, list) or not all(isinstance(d, str) for d in drawn):
+            raise TypeError("layer drawn must be a list of ids")
+        out["drawn"] = list(drawn)
+        shared = layer.get("shared_seat")
+        if shared is not None:
+            if not (
+                isinstance(shared, dict)
+                and isinstance(shared["id"], str)
+                and isinstance(shared["label"], str)
+            ):
+                raise TypeError("layer shared_seat must be {id, label} text")
+            out["shared_seat"] = {"id": shared["id"], "label": shared["label"]}
+        layers.append(out)
+    return layers
 
 
 def _load(path: str):
@@ -140,6 +219,8 @@ def _load(path: str):
                 "enrollment": dict(enrollment),
                 "chambers": _chambers(entry["chambers"]),
             }
+            if entry.get("layers") is not None:
+                row["layers"] = _layers(entry["layers"])
             # Neither an `actions` block (OPEN-544) nor a `voatz` block (BROKER-494)
             # is read.
             parsed[str(code).lower()] = row
@@ -156,6 +237,8 @@ def _load(path: str):
 @router.get(
     "",
     response_model=EnrollmentResponse,
+    # a jurisdiction without `layers` has no such key (not `null`); `lower: null` in chambers is set, so it stays
+    response_model_exclude_unset=True,
     summary="Which jurisdictions are enrolled in which feature",
 )
 def get_enrollment(auth: str = Depends(apikey_auth)):
