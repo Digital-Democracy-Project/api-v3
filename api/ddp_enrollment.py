@@ -41,6 +41,13 @@ regular expression (the seat number is the named group `(?P<n>...)`); a JavaScri
 rules between the fields are the manifest validator's. Release order: either; a manifest with `layers` read by an older
 api-v3 is served without it (the loader reads only what it names), and a newer api-v3 reading a manifest without it
 serves what it always did.
+
+Time zone (OPEN-1688, NEXT-403 route B): every entry whose abbreviation openstates-core has metadata for carries
+`timezone`, core's own `capital_tz` (the capital's IANA zone, which is the legislature's zone; a two-zone state gets
+the capital's). The manifest holds no time zone and the validator is unchanged. The manifest key is the lower-case
+code; core's `lookup(abbr=...)` takes it as it is, so the keyword-named `or` and `in` need no special case, and `us`
+is US Congress. A place core has no metadata for (an old manifest, an unknown key) is served exactly as before,
+without the key, never a 503. Release order: this first, then the broker's serializer.
 """
 import datetime
 import os
@@ -49,6 +56,7 @@ from typing import Dict, List, Optional
 
 import yaml
 from fastapi import APIRouter, Depends, HTTPException
+from openstates.metadata import lookup
 from pydantic import BaseModel, Field
 
 from .auth import apikey_auth
@@ -134,6 +142,14 @@ class JurisdictionEnrollment(BaseModel):
         None,
         description="The map layers and seat names (manifest `layers:`); the key is absent when the entry has none",
     )
+    timezone: Optional[str] = Field(
+        None,
+        example="America/New_York",
+        description=(
+            "The legislature's IANA time zone: openstates-core's `capital_tz` for this place (not from the manifest); "
+            "the key is absent when core has no metadata for the place"
+        ),
+    )
 
 
 class EnrollmentResponse(BaseModel):
@@ -190,6 +206,14 @@ def _layers(block):
     return layers
 
 
+def _capital_tz(code):
+    """openstates-core's `capital_tz` for a manifest key (OPEN-1688), or None when core has no metadata for it."""
+    try:
+        return lookup(abbr=str(code)).capital_tz
+    except (KeyError, ValueError):
+        return None
+
+
 def _load(path: str):
     try:
         mtime = os.stat(path).st_mtime
@@ -221,6 +245,9 @@ def _load(path: str):
             }
             if entry.get("layers") is not None:
                 row["layers"] = _layers(entry["layers"])
+            timezone = _capital_tz(code)
+            if timezone is not None:
+                row["timezone"] = timezone
             # Neither an `actions` block (OPEN-544) nor a `voatz` block (BROKER-494)
             # is read.
             parsed[str(code).lower()] = row
@@ -237,7 +264,8 @@ def _load(path: str):
 @router.get(
     "",
     response_model=EnrollmentResponse,
-    # a jurisdiction without `layers` has no such key (not `null`); `lower: null` in chambers is set, so it stays
+    # a jurisdiction without `layers` (or `timezone`) has no such key (not `null`); `lower: null` in chambers is set,
+    # so it stays
     response_model_exclude_unset=True,
     summary="Which jurisdictions are enrolled in which feature",
 )

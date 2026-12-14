@@ -6,6 +6,8 @@ import time
 import pytest
 import yaml
 
+from openstates.metadata import STATES_BY_ABBR, lookup
+
 from api import ddp_enrollment
 
 URL = "/ddp/enrollment"
@@ -14,6 +16,11 @@ TWO_HOUSES = {
     "upper": "Senate",
     "lower": "House of Representatives",
 }
+
+
+def _core_tz(code):
+    """What openstates-core itself says (OPEN-1688): the expected value is read from core, never copied here."""
+    return lookup(abbr=code).capital_tz
 
 
 def _entry(status="live", tier="secondary", archive=True, scheduled=None, **enrollment):
@@ -66,6 +73,7 @@ def test_serves_every_jurisdiction_with_its_features(client, manifest):
             "legbot_replica": True,
         },
         "chambers": TWO_HOUSES,
+        "timezone": _core_tz("nc"),
     }
     assert body["jurisdictions"]["us"]["enrollment"]["legbot_replica"] is False
     assert body["manifest_mtime"].endswith("Z") or "+00:00" in body["manifest_mtime"]
@@ -97,6 +105,7 @@ EXPECTED_PA = {
         "legbot_replica": True,
     },
     "chambers": TWO_HOUSES,
+    "timezone": _core_tz("pa"),
 }
 EXPECTED_NE = {
     "name": "Somewhere",
@@ -108,6 +117,7 @@ EXPECTED_NE = {
         "legbot_replica": False,
     },
     "chambers": TWO_HOUSES,
+    "timezone": _core_tz("ne"),
 }
 
 
@@ -396,7 +406,14 @@ def test_layers_are_served_for_the_jurisdiction_that_has_them_and_absent_for_the
     assert served["dc"]["layers"] == DC_LAYERS  # as written, in the manifest's order
     assert served["dc"]["chambers"] == COUNCIL  # `lower: null` is still served
     assert "layers" not in served["nc"]  # absent, not null
-    assert set(served["nc"]) == {"name", "status", "archive", "enrollment", "chambers"}
+    assert set(served["nc"]) == {
+        "name",
+        "status",
+        "archive",
+        "enrollment",
+        "chambers",
+        "timezone",
+    }
 
 
 def test_a_layer_without_a_shared_seat_has_no_shared_seat_key(
@@ -452,3 +469,65 @@ def test_the_real_manifest_serves_dc_layers():
     assert layer["drawn"] == [f"DC000{n}C" for n in range(1, 9)]
     assert layer["shared_seat"]["id"] == "DC0000C"
     assert all("layers" not in row for code, row in parsed.items() if code != "dc")
+
+
+# --- OPEN-1688: `timezone` is openstates-core's capital_tz --------------------------------------------------------
+
+
+def test_every_place_core_knows_is_served_its_cores_capital_tz(
+    client, tmp_path, monkeypatch
+):
+    """Every real state-code key in core (and `us`, US Congress) is served core's own `capital_tz`, including `or` and
+    `in`, whose core modules are named or_/in_ because the words are Python keywords."""
+    codes = sorted(a.lower() for a in STATES_BY_ABBR)
+    assert {"or", "in", "us", "nc"} <= set(codes)
+    served = _serve(client, tmp_path, monkeypatch, {c: _entry() for c in codes})
+    assert set(served) == set(codes)
+    for code in codes:
+        assert served[code]["timezone"] == STATES_BY_ABBR[code.upper()].capital_tz
+
+
+@pytest.mark.parametrize("code", ["or", "in", "us"])
+def test_or_in_and_us_resolve_to_a_zone(client, tmp_path, monkeypatch, code):
+    served = _serve(client, tmp_path, monkeypatch, {code: _entry()})
+    assert served[code]["timezone"] == _core_tz(code)
+    assert "/" in served[code]["timezone"]  # an IANA name such as America/Chicago
+
+
+def test_the_manifest_key_may_be_upper_case(client, tmp_path, monkeypatch):
+    served = _serve(client, tmp_path, monkeypatch, {"OR": _entry()})
+    assert served["or"]["timezone"] == _core_tz("or")
+
+
+def test_a_place_core_does_not_know_has_no_timezone_and_the_route_still_answers(
+    client, tmp_path, monkeypatch
+):
+    """An unknown key (a local government, an old manifest) is served as before, without the key (not null), and the
+    places beside it keep theirs."""
+    served = _serve(
+        client,
+        tmp_path,
+        monkeypatch,
+        {"zz-not-a-place": _entry(), "nc": _entry()},
+    )
+    assert "timezone" not in served["zz-not-a-place"]
+    assert set(served["zz-not-a-place"]) == {
+        "name",
+        "status",
+        "archive",
+        "enrollment",
+        "chambers",
+    }
+    assert served["nc"]["timezone"] == _core_tz("nc")
+
+
+def test_the_timezone_field_is_in_the_openapi_schema(client):
+    schema = client.get("/openapi.json").json()["components"]["schemas"]
+    assert "timezone" in schema["JurisdictionEnrollment"]["properties"]
+
+
+def test_capital_tz_is_none_for_an_unknown_key():
+    """Pure unit: the lookup itself, no route and no manifest."""
+    assert ddp_enrollment._capital_tz("zz-not-a-place") is None
+    assert ddp_enrollment._capital_tz("") is None
+    assert ddp_enrollment._capital_tz("nc") == lookup(abbr="nc").capital_tz
