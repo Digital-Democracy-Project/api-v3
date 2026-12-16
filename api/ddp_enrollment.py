@@ -233,14 +233,26 @@ def _load(path: str):
     parsed = {}
     for code, entry in raw.items():
         try:
-            enrollment = entry["enrollment"]
+            # `embedding_sessions` (SYNC-267) is the one non-boolean key the manifest validator allows under
+            # `enrollment`: null or a list of session ids, read only by ddp-sync. It is checked here and not served,
+            # so `enrollment` stays booleans only for every consumer.
+            enrollment = dict(entry["enrollment"])
+            sessions = enrollment.pop("embedding_sessions", None)
+            if not (
+                sessions is None
+                or (
+                    isinstance(sessions, list)
+                    and all(isinstance(s, str) for s in sessions)
+                )
+            ):
+                raise TypeError("embedding_sessions must be null or a list of text")
             if not all(isinstance(v, bool) for v in enrollment.values()):
                 raise TypeError("non-boolean enrollment value")
             row = {
                 "name": entry["name"],
                 "status": entry["status"],
                 "archive": bool(entry["archive"]["enabled"]),
-                "enrollment": dict(enrollment),
+                "enrollment": enrollment,
                 "chambers": _chambers(entry["chambers"]),
             }
             if entry.get("layers") is not None:
