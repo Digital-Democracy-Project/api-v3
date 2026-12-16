@@ -1,0 +1,370 @@
+# A trimmed copy of ddp-open-states' jurisdictions.yaml as of origin/main 12-16 (the manifest 16b9c953 and later put a LIST under
+# enrollment.embedding_sessions for 26 of 52 states, which made GET /ddp/enrollment answer 503). Kept: nc, dc (layers), mt, ct (lists), us, wa (no key).
+nc:
+  name: North Carolina
+  status: live
+  scraper_module: nc
+  ocd_id: ocd-jurisdiction/country:us/state:nc/government
+  scrape:
+    probe_urls:
+    - https://www.ncleg.gov
+    allow_duplicates: false
+    timeout_s: 21600
+    session_arg: null
+    votes_scraper: false
+    start_filter: false
+    sweep_import: false
+    full_walk: false
+    retry: false
+    cadence_escalation: true
+    fargate_max_wait_s: null
+    load_on_fargate: true
+    session_list_attempts: null
+    session_list_backoff_s: null
+  archive:
+    enabled: true
+    timeout_s: 14400
+  enrollment:
+    people_refresh: true
+    search_refresh: true
+    embedding: true
+    embedding_sessions:
+    - '2025'
+    - 2025E1
+    cloud_path: true
+    api_smoke_test: true
+    qa_sweep: true
+    legbot_replica: true
+    broker_bill_event_signal: false
+  waf:
+    profile: none
+    fargate_safe: true
+    scrapebot_fallback: false
+    requests_per_minute: null
+    max_consecutive_blocks: null
+    max_attempts: null
+    cooldown_after_failures: null
+    cooldown_s: null
+  quality:
+    diff_cleaner: clean_nc_text
+  chambers:
+    unicameral: false
+    upper: Senate
+    lower: House of Representatives
+  votes:
+    house_speaker_by_session: null
+    senate_president_by_session: null
+    bare_key_session: '2025'
+  api_keys: []
+  onboarding:
+    epic: null
+    evidence: notes/nc-onboarding-probe-20260831.md
+dc:
+  name: District of Columbia
+  status: live
+  scraper_module: dc
+  ocd_id: ocd-jurisdiction/country:us/district:dc/government
+  scrape:
+    probe_urls:
+    - https://lims.dccouncil.gov
+    allow_duplicates: false
+    timeout_s: 21600
+    session_arg: null
+    votes_scraper: false
+    start_filter: false
+    sweep_import: false
+    full_walk: false
+    retry: false
+    cadence_escalation: true
+    fargate_max_wait_s: null
+    load_on_fargate: true
+    session_list_attempts: null
+    session_list_backoff_s: null
+  archive:
+    enabled: true
+    timeout_s: 14400
+  enrollment:
+    people_refresh: true
+    search_refresh: true
+    embedding: true
+    embedding_sessions:
+    - '26'
+    cloud_path: true
+    api_smoke_test: false
+    qa_sweep: false
+    legbot_replica: false
+    broker_bill_event_signal: false
+  waf:
+    profile: none
+    fargate_safe: true
+    scrapebot_fallback: false
+    requests_per_minute: null
+    max_consecutive_blocks: null
+    max_attempts: null
+    cooldown_after_failures: null
+    cooldown_s: null
+  quality:
+    diff_cleaner: none
+  chambers:
+    unicameral: true
+    upper: Council of the District of Columbia
+    lower: null
+  layers:
+  - id: council
+    label: Council wards
+    id_pattern: ^DC000(?P<n>[1-8])C$
+    drawn:
+    - DC0001C
+    - DC0002C
+    - DC0003C
+    - DC0004C
+    - DC0005C
+    - DC0006C
+    - DC0007C
+    - DC0008C
+    seat_label: Ward {n}
+    shared_seat:
+      id: DC0000C
+      label: At-large
+  votes:
+    house_speaker_by_session: null
+    senate_president_by_session: null
+    bare_key_session: null
+  api_keys:
+  - DC_API_KEY
+  onboarding:
+    epic: OPEN-146
+    evidence: notes/probe-all-20261031/dc/report.md
+mt:
+  name: Montana
+  status: live
+  scraper_module: mt
+  ocd_id: ocd-jurisdiction/country:us/state:mt/government
+  scrape:
+    probe_urls:
+    - https://api.legmt.gov
+    probe_extra_hosts:
+    - sosmt.gov
+    allow_duplicates: false
+    timeout_s: 21600
+    session_arg: null
+    votes_scraper: false
+    start_filter: false
+    sweep_import: false
+    full_walk: false
+    retry: false
+    cadence_escalation: true
+    fargate_max_wait_s: null
+    load_on_fargate: true
+    session_list_attempts: null
+    session_list_backoff_s: null
+  archive:
+    enabled: true
+    timeout_s: 14400
+  enrollment:
+    people_refresh: true
+    search_refresh: true
+    embedding: true
+    embedding_sessions:
+    - '2027'
+    cloud_path: true
+    api_smoke_test: false
+    qa_sweep: false
+    legbot_replica: true
+    broker_bill_event_signal: false
+  waf:
+    profile: none
+    fargate_safe: true
+    scrapebot_fallback: false
+    requests_per_minute: null
+    max_consecutive_blocks: null
+    max_attempts: null
+    cooldown_after_failures: null
+    cooldown_s: null
+  quality:
+    diff_cleaner: clean_montana_text
+  chambers:
+    unicameral: false
+    upper: Senate
+    lower: House of Representatives
+  votes:
+    house_speaker_by_session: null
+    senate_president_by_session: null
+    bare_key_session: null
+  api_keys: []
+  onboarding:
+    epic: OPEN-670
+    evidence: notes/probe-all-20261031/mt/report.md
+ct:
+  name: Connecticut
+  status: live
+  scraper_module: ct
+  ocd_id: ocd-jurisdiction/country:us/state:ct/government
+  scrape:
+    probe_urls:
+    - https://www.cga.ct.gov
+    - https://search.cga.state.ct.us
+    allow_duplicates: false
+    timeout_s: 21600
+    session_arg: null
+    votes_scraper: true
+    start_filter: false
+    sweep_import: false
+    full_walk: false
+    retry: false
+    cadence_escalation: true
+    fargate_max_wait_s: null
+    load_on_fargate: true
+    session_list_attempts: null
+    session_list_backoff_s: null
+  archive:
+    enabled: true
+    timeout_s: 14400
+  enrollment:
+    people_refresh: true
+    search_refresh: true
+    embedding: true
+    embedding_sessions:
+    - '2026'
+    cloud_path: true
+    api_smoke_test: false
+    qa_sweep: false
+    legbot_replica: true
+    broker_bill_event_signal: false
+  waf:
+    profile: none
+    fargate_safe: true
+    scrapebot_fallback: false
+    requests_per_minute: null
+    max_consecutive_blocks: null
+    max_attempts: null
+    cooldown_after_failures: null
+    cooldown_s: null
+  quality:
+    diff_cleaner: none
+  chambers:
+    unicameral: false
+    upper: Senate
+    lower: House
+  votes:
+    house_speaker_by_session: null
+    senate_president_by_session: null
+    bare_key_session: null
+  api_keys: []
+  onboarding:
+    epic: OPEN-146
+    evidence: notes/probe-all-20261031/ct/report.md
+us:
+  name: United States (Congress)
+  status: live
+  scraper_module: usa
+  ocd_id: ocd-jurisdiction/country:us/government
+  scrape:
+    probe_urls:
+    - https://www.govinfo.gov
+    - https://www.congress.gov
+    allow_duplicates: false
+    timeout_s: 14400
+    session_arg: null
+    votes_scraper: false
+    start_filter: true
+    sweep_import: false
+    full_walk: false
+    retry: false
+    cadence_escalation: true
+    fargate_max_wait_s: null
+    load_on_fargate: true
+    session_list_attempts: null
+    session_list_backoff_s: null
+  archive:
+    enabled: true
+    timeout_s: 86400
+  enrollment:
+    people_refresh: true
+    search_refresh: true
+    embedding: true
+    cloud_path: true
+    api_smoke_test: true
+    qa_sweep: false
+    legbot_replica: true
+    broker_bill_event_signal: false
+  waf:
+    profile: none
+    fargate_safe: true
+    scrapebot_fallback: false
+    requests_per_minute: null
+    max_consecutive_blocks: null
+    max_attempts: null
+    cooldown_after_failures: null
+    cooldown_s: null
+  quality:
+    diff_cleaner: none
+  chambers:
+    unicameral: false
+    upper: Senate
+    lower: House of Representatives
+  votes:
+    house_speaker_by_session: null
+    senate_president_by_session: null
+    bare_key_session: null
+  api_keys:
+  - CONGRESS_GOV_API_KEY
+  onboarding:
+    epic: null
+    evidence: null
+wa:
+  name: Washington
+  status: live
+  scraper_module: wa
+  ocd_id: ocd-jurisdiction/country:us/state:wa/government
+  scrape:
+    probe_urls:
+    - https://wslwebservices.leg.wa.gov
+    allow_duplicates: false
+    timeout_s: 28800
+    session_arg: null
+    votes_scraper: false
+    start_filter: true
+    sweep_import: false
+    full_walk: false
+    retry: false
+    cadence_escalation: true
+    fargate_max_wait_s: null
+    load_on_fargate: true
+    session_list_attempts: null
+    session_list_backoff_s: null
+  archive:
+    enabled: true
+    timeout_s: 28800
+  enrollment:
+    people_refresh: true
+    search_refresh: true
+    embedding: true
+    cloud_path: true
+    api_smoke_test: true
+    qa_sweep: true
+    legbot_replica: true
+    broker_bill_event_signal: false
+  waf:
+    profile: none
+    fargate_safe: true
+    scrapebot_fallback: false
+    requests_per_minute: null
+    max_consecutive_blocks: null
+    max_attempts: null
+    cooldown_after_failures: null
+    cooldown_s: null
+  quality:
+    diff_cleaner: clean_wa_text
+  chambers:
+    unicameral: false
+    upper: Senate
+    lower: House of Representatives
+  votes:
+    house_speaker_by_session: null
+    senate_president_by_session: null
+    bare_key_session: null
+  api_keys: []
+  onboarding:
+    epic: null
+    evidence: null

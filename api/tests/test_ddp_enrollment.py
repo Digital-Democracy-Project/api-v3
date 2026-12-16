@@ -531,3 +531,84 @@ def test_capital_tz_is_none_for_an_unknown_key():
     assert ddp_enrollment._capital_tz("zz-not-a-place") is None
     assert ddp_enrollment._capital_tz("") is None
     assert ddp_enrollment._capital_tz("nc") == lookup(abbr="nc").capital_tz
+
+
+# --- the manifest's `embedding_sessions` list (SYNC-267 / OPEN-1724) ---------------------------------------------
+
+REAL_TRIMMED = os.path.join(
+    os.path.dirname(__file__), "data", "ddp_manifest_with_embedding_sessions.yaml"
+)
+
+
+def test_the_current_manifest_with_embedding_sessions_lists_is_served(
+    client, monkeypatch
+):
+    """The manifest as ddp-open-states has it (a trimmed copy: nc, dc, mt, ct have a list, us and wa have none) answered
+    503 'non-boolean enrollment value' from 12-15 18:00 UTC until this fix. The list is not served: `enrollment` stays
+    booleans only."""
+    monkeypatch.setenv(ddp_enrollment.MANIFEST_ENV, REAL_TRIMMED)
+    ddp_enrollment._cache.clear()
+    response = client.get(URL)
+    assert response.status_code == 200
+    rows = response.json()["jurisdictions"]
+    assert set(rows) == {"nc", "dc", "mt", "ct", "us", "wa"}
+    for row in rows.values():
+        assert "embedding_sessions" not in row["enrollment"]
+        assert row["enrollment"] and all(
+            isinstance(v, bool) for v in row["enrollment"].values()
+        )
+    assert rows["nc"]["enrollment"]["embedding"] is True
+    assert rows["dc"]["layers"] and "layers" not in rows["nc"]
+
+
+@pytest.mark.parametrize(
+    "value", [None, ["2027"], ["2025", "2025E1"]], ids=["null", "one", "two"]
+)
+def test_embedding_sessions_null_or_a_list_of_text_is_accepted(
+    client, tmp_path, monkeypatch, value
+):
+    path = tmp_path / "ok.yaml"
+    path.write_text(
+        yaml.safe_dump({"nc": _entry(embedding=True, embedding_sessions=value)})
+    )
+    monkeypatch.setenv(ddp_enrollment.MANIFEST_ENV, str(path))
+    ddp_enrollment._cache.clear()
+    response = client.get(URL)
+    assert response.status_code == 200
+    assert (
+        "embedding_sessions" not in response.json()["jurisdictions"]["nc"]["enrollment"]
+    )
+
+
+@pytest.mark.parametrize(
+    "value", ["2027", True, 2027, [2027], ["2027", None], {"a": 1}]
+)
+def test_a_misshapen_embedding_sessions_is_still_503(
+    client, tmp_path, monkeypatch, value
+):
+    path = tmp_path / "bad.yaml"
+    path.write_text(
+        yaml.safe_dump({"nc": _entry(embedding=True, embedding_sessions=value)})
+    )
+    monkeypatch.setenv(ddp_enrollment.MANIFEST_ENV, str(path))
+    ddp_enrollment._cache.clear()
+    response = client.get(URL)
+    assert response.status_code == 503
+    assert "embedding_sessions" in response.json()["detail"]
+
+
+def test_another_non_boolean_enrollment_value_is_still_503(
+    client, tmp_path, monkeypatch
+):
+    """The list is allowed for that one key only."""
+    path = tmp_path / "bad.yaml"
+    path.write_text(
+        yaml.safe_dump(
+            {"nc": _entry(embedding_sessions=["2027"], search_refresh=["x"])}
+        )
+    )
+    monkeypatch.setenv(ddp_enrollment.MANIFEST_ENV, str(path))
+    ddp_enrollment._cache.clear()
+    response = client.get(URL)
+    assert response.status_code == 503
+    assert "non-boolean enrollment value" in response.json()["detail"]
