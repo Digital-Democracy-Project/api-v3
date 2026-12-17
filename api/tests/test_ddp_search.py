@@ -913,6 +913,10 @@ def test_suggest_bill_hits_keep_the_public_shape(built, api):
         "latest_action_date",
         "latest_action_description",
         "snippet",
+        "stage",
+        "stage_number",
+        "stage_group",
+        "stopped_in",
         "score",
     }
 
@@ -937,6 +941,88 @@ def test_suggest_prefers_a_name_and_does_not_repeat_ids(built, api):
 )
 def test_suggest_validation_is_4xx(api, params):
     assert 400 <= api.get("/ddp/search/suggest", params=params).status_code < 500
+
+
+# --- BROKER-539: the stored stage on bill rows --------------------------------------------------------
+
+STAGE_FIELDS = ("stage", "stage_number", "stage_group", "stopped_in")
+
+
+def _store_stage(bill_id, stage, number, group, stopped_in):
+    with engine.begin() as c:
+        c.execute(
+            text(
+                "UPDATE opencivicdata_bill SET stage = :s, stage_number = :n, stage_group = :g, "
+                "stopped_in = :w WHERE id = :id"
+            ),
+            {"s": stage, "n": number, "g": group, "w": stopped_in, "id": bill_id},
+        )
+
+
+def _search_row(api, path, bill_id, **params):
+    body = api.get(path, params={"jurisdiction": ["AK"], **params}).json()
+    hits = [
+        h for key in ("results", "exact", "text", "names") for h in body.get(key, [])
+    ]
+    return next(h for h in hits if h["id"] == bill_id)
+
+
+def test_every_bill_row_carries_the_stored_stage_from_the_bill_not_the_projection(
+    built, api
+):
+    """The four values are read from opencivicdata_bill when the query runs: they are stored AFTER the projection was
+    built (the fixture's refresh) and still show, on every route that returns a bill row."""
+    _store_stage("ocd-bill/t309-ak-12", "Failed", None, "failed", "upper")
+    bill = "ocd-bill/t309-ak-12"
+    rows = [
+        _search_row(api, "/ddp/search/suggest", bill, q="HB 12"),  # prefix SQL
+        _search_row(api, "/ddp/search", bill, q="HB 12"),  # exact SQL
+        _search_row(
+            api, "/ddp/search", bill, q="school lunch programs"
+        ),  # full-text SQL
+        _search_row(api, "/ddp/search/suggest", bill, q="scool lunch"),  # fuzzy SQL
+        _search_row(api, "/ddp/search/hydrate", bill, id=[bill]),  # hydrate SQL
+    ]
+    for row in rows:
+        assert row["stage"] == "Failed"
+        assert row["stage_number"] is None
+        assert row["stage_group"] == "failed"
+        assert row["stopped_in"] == "upper"
+
+
+def test_stage_is_not_swapped_with_stopped_in_or_the_number(built, api):
+    _store_stage("ocd-bill/t309-ak-1", "Passed one chamber", 3, "passed_one", "lower")
+    row = _search_row(api, "/ddp/search/suggest", "ocd-bill/t309-ak-1", q="HB 1")
+    assert (row["stage"], row["stage_number"]) == ("Passed one chamber", 3)
+    assert (row["stage_group"], row["stopped_in"]) == ("passed_one", "lower")
+
+
+def test_bill_rows_with_no_stored_stage_return_null_not_an_error_or_a_missing_key(
+    built, api
+):
+    for row in (
+        _search_row(api, "/ddp/search/suggest", "ocd-bill/t309-ak-30", q="SB 30"),
+        _search_row(api, "/ddp/search", "ocd-bill/t309-ak-30", q="SB 30"),
+        _search_row(
+            api,
+            "/ddp/search/hydrate",
+            "ocd-bill/t309-ak-30",
+            id=["ocd-bill/t309-ak-30"],
+        ),
+    ):
+        assert all(field in row and row[field] is None for field in STAGE_FIELDS)
+
+
+def test_the_stage_join_does_not_change_which_rows_come_back_or_their_number(
+    built, api
+):
+    """A bill with no matching opencivicdata_bill row cannot exist (the projection is built from it), but the join must
+    be a LEFT one and one-to-one: the same ids, once each, as before."""
+    r = api.get(
+        "/ddp/search", params={"q": "HB 1", "jurisdiction": ["AK", "WY"]}
+    ).json()
+    ids = _ids(r["exact"])
+    assert sorted(ids) == ["ocd-bill/t309-ak-1", "ocd-bill/t309-wy-1"]
 
 
 # --- hydrate --------------------------------------------------------------------------------------

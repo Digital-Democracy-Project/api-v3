@@ -68,6 +68,17 @@ class Bill(Base):
     latest_action_description = Column(String)
     latest_passage_date = Column(String)
 
+    # BROKER-539: the stored stage, computed by openstates-core (one rule, the broker's eight stage names) and
+    # filled by its guarded command. NULL until the fill reaches the bill. api-v3 only reads them.
+    # stage: Introduced / In committee / Passed one chamber / ... (the broker's eight names)
+    stage = Column(String)
+    # stage_number: 1-6; NULL for Failed and Vetoed
+    stage_number = Column(Integer)
+    # stage_group: introduced / committee / passed_one / passed_both / law / failed
+    stage_group = Column(String)
+    # stopped_in: Failed or Vetoed only: lower / upper / legislature / executive
+    stopped_in = Column(String)
+
 
 class BillRelatedBase(PrimaryUUID):
     @declared_attr

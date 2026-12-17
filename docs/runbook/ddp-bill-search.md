@@ -298,3 +298,17 @@ the flag returns the same answers, only at the old speed.
 
 **Rollback.** `DROP INDEX opencivicdata_bill_latest_action_desc_idx;` Nothing else depends on it.
 
+
+## 10. BROKER-539: the stored stage on bill rows (`stage`, `stage_number`, `stage_group`, `stopped_in`)
+
+openstates-core computes a bill's stage once and stores it in four columns of `opencivicdata_bill`
+(NULL until its guarded fill reaches the bill). api-v3 only reads them: on `GET /bills`, `GET /bills/...` (omitted when NULL,
+the route's `exclude_none`) and on every bill row of `/ddp/search`, `/ddp/search/suggest` and `/ddp/search/hydrate` (always
+present, `null` when not filled).
+
+* **Not in `ddp_bill_search`.** The search queries `LEFT JOIN opencivicdata_bill` on its primary key OUTSIDE each CTE's LIMIT
+  (`_STAGE_JOIN` in `api/ddp_search.py`), so only the returned rows pay for it and no projection rebuild or refresh is needed
+  after a fill. Measured on the Mac copy, see the PR.
+* **Order of operations.** (1) the core migration adds the four columns (RDS; and the Mac replica, whose logical replication does
+  not carry DDL); (2) deploy api-v3 on EC2 and on the Mac :8002. api-v3 does NOT tolerate the columns being missing (the model
+  selects them): deploying it first breaks every bill route.

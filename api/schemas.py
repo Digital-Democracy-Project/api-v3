@@ -490,6 +490,12 @@ class Bill(BaseModel):
     latest_action_date: Optional[str] = Field("", example="2020-02-01")
     latest_action_description: Optional[str] = Field("", example="Introduced in House")
     latest_passage_date: Optional[str] = Field("", example="2020-03-01")
+    # BROKER-539: the bill's stored stage (openstates-core). None until the fill reaches the bill; this route omits
+    # None fields (response_model_exclude_none), so an unfilled bill simply has no stage keys.
+    stage: Optional[str] = Field(None, example="Passed one chamber")
+    stage_number: Optional[int] = Field(None, example=3)
+    stage_group: Optional[str] = Field(None, example="passed_one")
+    stopped_in: Optional[str] = Field(None, example="upper")
 
     related_bills: Optional[List[RelatedBill]]
     abstracts: Optional[List[BillAbstract]]
