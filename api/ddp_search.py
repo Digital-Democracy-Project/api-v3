@@ -52,6 +52,14 @@ _BILL_COLUMNS = """
     s.latest_action_date, s.latest_action_description
 """
 
+# BROKER-539: the bill's stored stage (computed by openstates-core, columns on opencivicdata_bill), read live when the
+# query runs and never copied into ddp_bill_search: a copy would need a projection rebuild after every fill and could
+# go stale, like the bill-type label below. The join is on the primary key and sits OUTSIDE the CTE's LIMIT, so it
+# touches only the rows that are returned (at most `limit`), never the candidate set. A bill the fill has not reached
+# reads NULL in all four.
+_STAGE_COLUMNS = "sb.stage, sb.stage_number, sb.stage_group, sb.stopped_in"
+_STAGE_JOIN = "LEFT JOIN opencivicdata_bill sb ON sb.id = hits.bill_id"
+
 # Optional exact-session scope, shared by every bill query. People are not session-scoped.
 _SESSION_FILTER = (
     "AND (CAST(:session AS varchar) IS NULL OR s.session_identifier = :session)"
@@ -101,7 +109,7 @@ EXACT_SQL = text(
         ORDER BY s.latest_action_date DESC NULLS LAST
         LIMIT :limit
     )
-    SELECT hits.*, ab.snippet FROM hits {_SNIPPET_LATERAL}
+    SELECT hits.*, ab.snippet, {_STAGE_COLUMNS} FROM hits {_SNIPPET_LATERAL} {_STAGE_JOIN}
 """
 )
 
@@ -132,7 +140,7 @@ def _fts_sql(phrase: bool):
         ORDER BY {order}score DESC, s.latest_action_date DESC NULLS LAST
         LIMIT :limit
     )
-    SELECT hits.*, ab.snippet FROM hits {_SNIPPET_LATERAL}
+    SELECT hits.*, ab.snippet, {_STAGE_COLUMNS} FROM hits {_SNIPPET_LATERAL} {_STAGE_JOIN}
 """
     )
 
@@ -156,7 +164,7 @@ def _fuzzy_title_sql(phrase: bool):
         ORDER BY score DESC, s.latest_action_date DESC NULLS LAST
         LIMIT :limit
     )
-    SELECT hits.*, ab.snippet FROM hits {_SNIPPET_LATERAL}
+    SELECT hits.*, ab.snippet, {_STAGE_COLUMNS} FROM hits {_SNIPPET_LATERAL} {_STAGE_JOIN}
 """
         )
     return text(
@@ -173,7 +181,7 @@ def _fuzzy_title_sql(phrase: bool):
         ORDER BY score DESC, phrase_len NULLS LAST, s.latest_action_date DESC NULLS LAST
         LIMIT :limit
     )
-    SELECT hits.*, ab.snippet FROM hits {_SNIPPET_LATERAL}
+    SELECT hits.*, ab.snippet, {_STAGE_COLUMNS} FROM hits {_SNIPPET_LATERAL} {_STAGE_JOIN}
 """
     )
 
@@ -190,9 +198,9 @@ HYDRATE_BILLS_SQL = text(
         FROM ddp_bill_search s
         WHERE s.bill_id = ANY(:ids) AND s.jurisdiction_id = ANY(:jids) {_SESSION_FILTER} {_BILL_TYPE_FILTER}
     )
-    SELECT hits.*, ab.snippet,
+    SELECT hits.*, ab.snippet, {_STAGE_COLUMNS},
            (SELECT b.classification FROM opencivicdata_bill b WHERE b.id = hits.bill_id) AS classification
-    FROM hits {_SNIPPET_LATERAL}
+    FROM hits {_SNIPPET_LATERAL} {_STAGE_JOIN}
 """
 )
 
@@ -261,7 +269,7 @@ PREFIX_SQL = text(
                  s.identifier_norm, s.jurisdiction_id, s.bill_id
         LIMIT :limit
     )
-    SELECT hits.*, NULL::text AS snippet FROM hits
+    SELECT hits.*, NULL::text AS snippet, {_STAGE_COLUMNS} FROM hits {_STAGE_JOIN}
     ORDER BY hits.norm_len, hits.latest_action_date DESC NULLS LAST,
              hits.identifier_norm, hits.jurisdiction_id, hits.bill_id
 """
@@ -389,6 +397,10 @@ def _bill_hit(row) -> dict:
         "latest_action_date": row.latest_action_date,
         "latest_action_description": row.latest_action_description,
         "snippet": row.snippet,
+        "stage": row.stage,
+        "stage_number": row.stage_number,
+        "stage_group": row.stage_group,
+        "stopped_in": row.stopped_in,
         "score": row.score,
     }
 
