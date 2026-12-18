@@ -5,6 +5,17 @@ from uuid import UUID
 from pydantic import BaseModel, Field
 
 
+class StageGroup(str, Enum):
+    """BROKER-539: the six values of a bill's stored `stage_group` (the filter's whole vocabulary)."""
+
+    introduced = "introduced"
+    committee = "committee"
+    passed_one = "passed_one"
+    passed_both = "passed_both"
+    law = "law"
+    failed = "failed"
+
+
 class JurisdictionClassification(str, Enum):
     state = "state"
     municipality = "municipality"

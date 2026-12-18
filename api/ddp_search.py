@@ -22,6 +22,7 @@ from .bill_types import (
     SQL_IS_NOT_INTRODUCED_DRAFT,
 )
 from .auth import apikey_auth
+from .schemas import StageGroup
 from .db import engine, get_db
 
 router = APIRouter(prefix="/ddp/search", tags=["ddp-search"])
@@ -76,6 +77,14 @@ _BILL_TYPE_FILTER = (
     f"SELECT 1 FROM opencivicdata_bill b WHERE b.id = s.bill_id AND {SQL_IS_NOT_INTRODUCED_DRAFT}))"
 )
 
+# BROKER-539: with `stage_group`, only bills whose stored stage_group is one of the given values (a bill the fill has
+# not reached is NULL and never matches). Read live from opencivicdata_bill like the bill-type label, never copied into
+# ddp_bill_search. NULL param = no filter. Applied by the bill legs of /ddp/search only.
+_STAGE_GROUP_FILTER = (
+    "AND (CAST(:stage_groups AS varchar[]) IS NULL OR EXISTS ("
+    "SELECT 1 FROM opencivicdata_bill g WHERE g.id = s.bill_id AND g.stage_group = ANY(:stage_groups)))"
+)
+
 
 def _bill_type_params(
     bill_types_only: bool, exclude_introduced_drafts: bool = False
@@ -84,6 +93,8 @@ def _bill_type_params(
         "bill_types_only": bill_types_only,
         # OPEN-870: `bill_types_only` implies the drafts rule
         "exclude_introduced_drafts": exclude_introduced_drafts or bill_types_only,
+        # BROKER-539: no stage filter (suggest shares the fuzzy leg); /ddp/search sets it after this
+        "stage_groups": None,
         "bill_types": list(BILL_TYPES),
         "draft_links": list(bill_types.INTRODUCED_DRAFT_LINKS),
     }
@@ -106,6 +117,7 @@ EXACT_SQL = text(
         FROM ddp_bill_search s
         WHERE s.identifier_norm = upper(regexp_replace(:q, '[\\s.-]', '', 'g'))
           AND s.jurisdiction_id = ANY(:jids) {_SESSION_FILTER} {_BILL_TYPE_FILTER}
+          {_STAGE_GROUP_FILTER}
         ORDER BY s.latest_action_date DESC NULLS LAST
         LIMIT :limit
     )
@@ -137,6 +149,7 @@ def _fts_sql(phrase: bool):
         SELECT {_BILL_COLUMNS}, ts_rank_cd(s.fts, query)::float AS score
         FROM ddp_bill_search s, websearch_to_tsquery('english', :q) query
         WHERE s.fts @@ query AND s.jurisdiction_id = ANY(:jids) {_SESSION_FILTER} {_BILL_TYPE_FILTER}
+          {_STAGE_GROUP_FILTER}
         ORDER BY {order}score DESC, s.latest_action_date DESC NULLS LAST
         LIMIT :limit
     )
@@ -161,6 +174,7 @@ def _fuzzy_title_sql(phrase: bool):
         SELECT {_BILL_COLUMNS}, word_similarity(:q, s.title)::float AS score
         FROM ddp_bill_search s
         WHERE :q <% s.title AND s.jurisdiction_id = ANY(:jids) {_SESSION_FILTER} {_BILL_TYPE_FILTER}
+          {_STAGE_GROUP_FILTER}
         ORDER BY score DESC, s.latest_action_date DESC NULLS LAST
         LIMIT :limit
     )
@@ -178,6 +192,7 @@ def _fuzzy_title_sql(phrase: bool):
         FROM ddp_bill_search s
         WHERE (:q <% s.title OR s.alt_titles ~* :like)
           AND s.jurisdiction_id = ANY(:jids) {_SESSION_FILTER} {_BILL_TYPE_FILTER}
+          {_STAGE_GROUP_FILTER}
         ORDER BY score DESC, phrase_len NULLS LAST, s.latest_action_date DESC NULLS LAST
         LIMIT :limit
     )
@@ -585,6 +600,13 @@ def search(
     exclude_introduced_drafts: bool = Query(
         False, description=EXCLUDE_INTRODUCED_DRAFTS_HELP
     ),
+    stage_group: List[StageGroup] = Query(
+        [],
+        description=(
+            "BROKER-539: bills only whose stored stage_group is any of the given values (repeat the parameter); "
+            "a bill with no stage yet never matches; people are unaffected; an unknown value is a 422."
+        ),
+    ),
     db: Session = Depends(get_db),
     auth: str = Depends(apikey_auth),
 ):
@@ -603,6 +625,7 @@ def search(
         "session": session,
         "like": _like(q),
         **_bill_type_params(bill_types_only, exclude_introduced_drafts),
+        "stage_groups": [g.value for g in stage_group] or None,
     }
     _use_similarity_threshold(db)
 

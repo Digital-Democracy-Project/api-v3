@@ -19,7 +19,7 @@ from openstates.utils.version_ordering import (
     version_stage,
 )
 from .db import SessionLocal, get_db, models
-from .schemas import Bill
+from .schemas import Bill, StageGroup
 from .pagination import Pagination
 from .auth import apikey_auth
 from .utils import jurisdiction_filter
@@ -459,6 +459,15 @@ async def bills_search(
         None,
         description="Filter matched sponsors to only include particular types of sponsorships.",
     ),
+    stage_group: List[StageGroup] = Query(
+        [],
+        description=(
+            "BROKER-539: only bills whose stored stage_group is any of the given values "
+            "(introduced, committee, passed_one, passed_both, law, failed); repeat the parameter "
+            "to give several. A bill the stage fill has not reached (stage_group NULL) never "
+            "matches; without the parameter nothing changes. An unknown value is a 422."
+        ),
+    ),
     q: Optional[str] = Query(None, description="Filter by full text search term."),
     include: List[BillInclude] = Query(
         [], description="Additional information to include in response."
@@ -524,6 +533,10 @@ async def bills_search(
         query = query.filter(models.Bill.identifier.in_(identifiers))
     if classification:
         query = query.filter(models.Bill.classification.any(classification))
+    if stage_group:
+        query = query.filter(
+            models.Bill.stage_group.in_([group.value for group in stage_group])
+        )
     if bill_types_only:
         query = query.filter(is_bill_type_clause(models.Bill.classification))
     if bill_types_only or exclude_introduced_drafts:
