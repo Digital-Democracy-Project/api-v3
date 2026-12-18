@@ -3,7 +3,8 @@ import datetime
 from typing import Optional, List
 from enum import Enum
 from fastapi import APIRouter, Depends, Query, HTTPException
-from sqlalchemy import func, desc, nullslast
+from sqlalchemy import Numeric, cast, func, desc, nullslast
+from sqlalchemy.dialects.postgresql import ARRAY
 from sqlalchemy.orm import contains_eager, object_session, selectinload
 from openstates.utils.transformers import fix_bill_id
 from openstates.utils.version_ordering import (
@@ -75,6 +76,13 @@ class BillSortOption(str, Enum):
     first_action_desc = "first_action_desc"
     latest_action_asc = "latest_action_asc"
     latest_action_desc = "latest_action_desc"
+    # BROKER-539 / NEXT-257: the bill list by the stored stage ("Furthest along" = stage_desc, "Earliest stage" =
+    # stage_asc) and by bill number (natural order: HB 2 before HB 10). NOT served by an index, so, like the other
+    # non-latest-action orders, they need a jurisdiction or q to narrow the query (ALL_JURISDICTIONS_SORTS below).
+    stage_asc = "stage_asc"
+    stage_desc = "stage_desc"
+    bill_number_asc = "bill_number_asc"
+    bill_number_desc = "bill_number_desc"
 
 
 # The orders a list of every jurisdiction may be read in (OPEN-469 newest first, OPEN-629 oldest first): both are
@@ -83,6 +91,27 @@ ALL_JURISDICTIONS_SORTS = (
     BillSortOption.latest_action_desc,
     BillSortOption.latest_action_asc,
 )
+
+
+# NEXT-257: the bill number as a sort key, computed in the query (no stored column, no migration, no state code).
+# An identifier is split into (1) its letter prefix, (2) every run of digits as a whole number, in order, then the
+# caller breaks ties by the full identifier and Bill.id. So HB 2 < HB 2A < HB 10 < HB 100, B 26-0029 < B 26-0130 (the
+# term, then the serial), and an identifier with no letter prefix (Iowa's 1022YH) has a NULL prefix and sorts last in
+# both directions. COLLATE "C" on the text parts: the database's default collation (en_US.utf8) orders case and
+# punctuation like a dictionary, but the broker merges several of these lists itself and compares with plain string
+# comparison, so the two orders must agree.
+def _bill_number_keys():
+    prefix = func.substring(models.Bill.identifier, "^[A-Za-z]+").collate("C")
+    runs = cast(
+        func.string_to_array(
+            func.btrim(
+                func.regexp_replace(models.Bill.identifier, "[^0-9]+", " ", "g"), " "
+            ),
+            " ",
+        ),
+        ARRAY(Numeric),
+    )
+    return prefix, runs, models.Bill.identifier.collate("C")
 
 
 class BillPagination(Pagination):
@@ -449,7 +478,15 @@ async def bills_search(
         description="Filter to only include bills with an action since a given date.",
     ),
     sort: Optional[BillSortOption] = Query(
-        BillSortOption.updated_desc, description="Desired sort order for bill results."
+        BillSortOption.updated_desc,
+        description=(
+            "Desired sort order for bill results. NEXT-257: stage_desc (furthest along first) and stage_asc "
+            "(earliest stage first) order by the stored stage_number, with a bill the stage fill has not reached "
+            "and Failed / Vetoed (no number) last in both directions; bill_number_asc / bill_number_desc order by "
+            "the letter prefix, then each run of digits as a whole number (HB 2 before HB 10), with an identifier "
+            "that has no letter prefix last. These four, like every order but the two latest-action ones, need a "
+            "jurisdiction or q."
+        ),
     ),
     sponsor: Optional[str] = Query(
         None,
@@ -506,6 +543,31 @@ async def bills_search(
         query = query.order_by(
             nullslast(desc(models.Bill.latest_action_date)), models.Bill.id
         )
+    elif sort in (BillSortOption.stage_asc, BillSortOption.stage_desc):
+        # NEXT-257: "Earliest stage" / "Furthest along": the stored stage_number (1 Introduced ... 6 Signed into law).
+        # NULLS LAST in BOTH directions: a bill the stage fill has not reached, and Failed / Vetoed (stage_number is
+        # NULL by design), come after every numbered stage. Ties by newest action, then Bill.id, so paging an
+        # unchanged list is stable (as for the latest-action orders). Giving Failed its own bucket is one CASE here.
+        stage_number = (
+            models.Bill.stage_number
+            if sort == BillSortOption.stage_asc
+            else desc(models.Bill.stage_number)
+        )
+        query = query.order_by(
+            nullslast(stage_number),
+            nullslast(desc(models.Bill.latest_action_date)),
+            models.Bill.id,
+        )
+    elif sort in (BillSortOption.bill_number_asc, BillSortOption.bill_number_desc):
+        # NEXT-257: natural bill-number order, see _bill_number_keys. The prefix is NULL for an identifier with no
+        # letter prefix: NULLS LAST in both directions. Bill.id ends the order so paging stays stable.
+        # (not named `identifier`: that is this function's query parameter, read again below)
+        prefix, runs, whole = _bill_number_keys()
+        if sort == BillSortOption.bill_number_asc:
+            keys = (nullslast(prefix), runs, whole)
+        else:
+            keys = (nullslast(desc(prefix)), desc(runs), desc(whole))
+        query = query.order_by(*keys, models.Bill.id)
     else:
         raise HTTPException(500, "Unknown sort option, this shouldn't happen!")
 
