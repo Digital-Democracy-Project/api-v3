@@ -219,31 +219,36 @@ class BillPagination(Pagination):
     @classmethod
     def _stored_version_values(cls, db, data):
         """OPEN-540: the values the archiver stores per document, for this bill, in one query:
-        ({archived document id: (is_bill_version, diff_baseline_id)}, flagged).
+        ({archived document id: (is_bill_version, diff_baseline_id)}, flagged, not_versions).
         `flagged` (OPEN-422): {(note, date)} of versions with a document the archiver flagged
         is_bill_version = False (a procedural paper, not a bill version); NULL (not decided) and a
         database without the column flag nothing. The archiver derives the flag from the note, so
-        every saved format of a version carries the same answer. Both come from the same rows so a
+        every saved format of a version carries the same answer. `not_versions` is the same
+        (note, date) set counting a document whose text extraction failed too (a blank committee amendment is
+        flagged False and errored; any False wins, as in `flagged`); the rule that keeps a textless paper out of
+        latest/previous needs it. All come from the same rows so a
         detail request still costs one query here (test_bills counts them). A column the database does not
         have yet reads as None (api/bill_version_flag.py); neither present means no query."""
         flag = flag_column_present(db)
         baseline = baseline_column_present(db)
         if not flag and not baseline:
-            return {}, set()
+            return {}, set(), set()
         doc = models.BillVersionDocument
         columns = [doc.id, doc.version_note, doc.version_date, doc.is_error]
         if flag:
             columns.append(doc.is_bill_version)
         if baseline:
             columns.append(doc.diff_baseline_id)
-        values, flagged = {}, set()
+        values, flagged, not_versions = {}, set(), set()
         for row in db.query(*columns).filter(doc.bill_id == data.id):
             doc_id, note, date, is_error, *rest = row
             is_bill_version = rest.pop(0) if flag else None
             values[doc_id] = (is_bill_version, rest.pop(0) if baseline else None)
-            if is_bill_version is False and is_error is False:
-                flagged.add((note, date))
-        return values, flagged
+            if is_bill_version is False:
+                not_versions.add((note, date))
+                if is_error is False:
+                    flagged.add((note, date))
+        return values, flagged, not_versions
 
     @staticmethod
     def _set_clean_fields(version_obj, version, row, placed, stored):
@@ -278,7 +283,7 @@ class BillPagination(Pagination):
             return
 
         db = object_session(data)
-        stored, flagged = cls._stored_version_values(db, data)
+        stored, flagged, not_versions = cls._stored_version_values(db, data)
 
         jurisdiction_name = data.legislative_session.jurisdiction.name
 
@@ -297,12 +302,16 @@ class BillPagination(Pagination):
                 jurisdiction_name, version.note, texts.get(id(version))
             )[0]
 
+        textless_papers = set()
+
         def unplaced(version):
             # A note the stage classifier cannot place, or a document the archiver flagged as
             # not a bill version (OPEN-422): both stay out of latest/previous and the lineage.
+            # So does a paper with no text above an older version that has some (see below).
             return (
                 stage_of(version) == STAGE_UNKNOWN
                 or (version.note, version.date) in flagged
+                or id(version) in textless_papers
             )
 
         # OPEN-92: "latest"/"previous" must be resolved via openstates-core's own audited,
@@ -319,7 +328,30 @@ class BillPagination(Pagination):
         # latest/previous selection entirely, matching openstates-core's own
         # archive_bill_versions()/text_extract.py posture: a version this classifier can't
         # confidently place is never guessed into the diff lineage.
-        classifiable = [v for v in data.versions if not unplaced(v)]
+        ordered = sorted(
+            (v for v in data.versions if not unplaced(v)),
+            key=lambda v: version_sort_key(
+                v.note,
+                v.date,
+                [link.url for link in v.links],
+                origin_chamber(data.identifier),
+                jurisdiction_name,
+                texts.get(id(v)),
+            ),
+        )
+        # A paper that is not a bill version and has no usable text does not take `latest` while an older
+        # placed version has text: its blank committee amendment used to hide the Introduced text from
+        # LegBot, which reads versions[-1]. It is still returned, labelled unknown like the other unplaced
+        # ones. Only the newest place is looked at (Ramon, 2026-12-19: `previous` stays as it was); an
+        # amendment with real text is not a textless paper, and a version the archiver flagged True or left
+        # undecided is never demoted.
+        while (
+            len(ordered) > 1
+            and (ordered[-1].note, ordered[-1].date) in not_versions
+            and cls._archived_row_for(db, data, ordered[-1]) is None
+            and any(cls._archived_row_for(db, data, v) for v in ordered[:-1])
+        ):
+            textless_papers.add(id(ordered.pop()))
         # DDP: STAGE_UNKNOWN versions stay out of latest/previous and the diff lineage, and
         # keep NO link-level raw_text or diff (LegBot's readers take versions[-1]/[-2] and
         # must not start seeing them). They are still archived documents, though; expose
@@ -337,19 +369,8 @@ class BillPagination(Pagination):
                 version_obj.archived_updated_at = row.updated_at
                 version_obj.archived_raw_text = row.raw_text
 
-        if not classifiable:
+        if not ordered:
             return
-        ordered = sorted(
-            classifiable,
-            key=lambda v: version_sort_key(
-                v.note,
-                v.date,
-                [link.url for link in v.links],
-                origin_chamber(data.identifier),
-                jurisdiction_name,
-                texts.get(id(v)),
-            ),
-        )
 
         # OPEN-118: every classifiable version gets its own archived raw_text and
         # diff_from_previous_version resolved here, not just the latest version and the one
