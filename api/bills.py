@@ -339,24 +339,19 @@ class BillPagination(Pagination):
                 texts.get(id(v)),
             ),
         )
-        # A paper that is not a bill version and has no usable text does not take latest or previous
-        # (the last two places) while an older placed version has text: its blank committee amendment
-        # used to hide the Introduced text from LegBot, which reads versions[-1]. It is still returned,
-        # labelled unknown like the other unplaced ones. An amendment with real text is not a textless
-        # paper, and a version the archiver flagged True or left undecided is never demoted.
-        index, kept = len(ordered) - 1, 0
-        while index >= 0 and kept < 2:
-            version = ordered[index]
-            if (
-                (version.note, version.date) in not_versions
-                and cls._archived_row_for(db, data, version) is None
-                and any(cls._archived_row_for(db, data, v) for v in ordered[:index])
-            ):
-                textless_papers.add(id(version))
-                del ordered[index]
-            else:
-                kept += 1
-            index -= 1
+        # A paper that is not a bill version and has no usable text does not take `latest` while an older
+        # placed version has text: its blank committee amendment used to hide the Introduced text from
+        # LegBot, which reads versions[-1]. It is still returned, labelled unknown like the other unplaced
+        # ones. Only the newest place is looked at (Ramon, 2026-12-19: `previous` stays as it was); an
+        # amendment with real text is not a textless paper, and a version the archiver flagged True or left
+        # undecided is never demoted.
+        while (
+            len(ordered) > 1
+            and (ordered[-1].note, ordered[-1].date) in not_versions
+            and cls._archived_row_for(db, data, ordered[-1]) is None
+            and any(cls._archived_row_for(db, data, v) for v in ordered[:-1])
+        ):
+            textless_papers.add(id(ordered.pop()))
         # DDP: STAGE_UNKNOWN versions stay out of latest/previous and the diff lineage, and
         # keep NO link-level raw_text or diff (LegBot's readers take versions[-1]/[-2] and
         # must not start seeing them). They are still archived documents, though; expose

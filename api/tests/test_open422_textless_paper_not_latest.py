@@ -1,7 +1,7 @@
 """OPEN-422 follow-up: a paper the archiver flagged is_bill_version = False that has no usable text (a blank
-committee amendment: stored document errored with 3 characters) does not take latest/previous while an
-older placed version has text. It stays in `versions`, labelled unknown. A flag that is True, empty (not
-decided) or absent changes nothing.
+committee amendment: stored document errored with 3 characters) does not take `latest` while an older
+placed version has text. Newest place only: `previous` is untouched (Ramon, 2026-12-19). It stays in
+`versions`, labelled unknown. A flag that is True, empty (not decided) or absent changes nothing.
 
 Bills are created per test by test_bill_version_fields._temp_bill and removed again.
 """
@@ -120,7 +120,7 @@ def test_nothing_changes_when_the_older_version_with_text_is_unplaced(client):
 
 
 def test_previous_is_the_version_before_the_real_latest(client):
-    """Introduced, a real amendment, then a blank paper on top: latest/previous are the first two."""
+    """Introduced, a real amendment, then a blank paper on top: latest is the real amendment."""
     versions = [
         _with_text(INTRODUCED),
         _with_text("Courts Committee Substitute"),
@@ -199,9 +199,9 @@ def test_a_paper_with_usable_text_in_another_format_is_not_demoted(client):
         assert _notes(_get(client, bill_id)) == [INTRODUCED, BLANK]
 
 
-def test_a_blank_paper_between_two_real_versions_is_not_previous(client):
-    """Introduced (text), a blank flagged paper, then a real later version: the paper must not be
-    `previous` either; latest/previous are the two real versions."""
+def test_a_blank_paper_between_two_real_versions_stays_previous(client):
+    """Introduced (text), a blank flagged paper, then a real later version: only `latest` is ever
+    changed (Ramon: newest only), so the paper stays `previous`, placed and numbered as before."""
     versions = [
         _with_text(INTRODUCED),
         _no_document("Courts Committee Amendment"),
@@ -210,12 +210,16 @@ def test_a_blank_paper_between_two_real_versions_is_not_previous(client):
     with _temp_bill("HB 9442", versions) as bill_id:
         _blank_document(bill_id, "Courts Committee Amendment")
         result = _get(client, bill_id)
-        assert _notes(result) == ["Courts Committee Amendment", INTRODUCED, "Enrolled"]
-        assert result[0]["version_stage"] == "unknown"
-        assert [v["version_ordinal"] for v in result[1:]] == [0, 1]
+        assert _notes(result) == [INTRODUCED, "Courts Committee Amendment", "Enrolled"]
+        assert [v["version_stage"] for v in result] == [
+            "introduced",
+            "amendment",
+            "final_passage",
+        ]
+        assert [v["version_ordinal"] for v in result] == [0, 1, 2]
 
 
-def test_blank_papers_around_a_real_version_are_all_skipped(client):
+def test_only_the_newest_blank_paper_is_skipped_an_older_one_stays_previous(client):
     versions = [
         _with_text(INTRODUCED),
         _no_document("Aaa Committee Amendment"),
@@ -226,8 +230,11 @@ def test_blank_papers_around_a_real_version_are_all_skipped(client):
         _blank_document(bill_id, "Aaa Committee Amendment")
         _blank_document(bill_id, BLANK)
         result = _get(client, bill_id)
-        assert [v["note"] for v in result[-2:]] == [
+        assert result[0]["note"] == BLANK
+        assert result[0]["version_stage"] == "unknown"
+        assert [v["note"] for v in result[1:]] == [
             INTRODUCED,
+            "Aaa Committee Amendment",
             "Courts Committee Substitute",
         ]
-        assert {v["note"] for v in result[:2]} == {"Aaa Committee Amendment", BLANK}
+        assert result[-1]["version_stage"] == "amendment"
