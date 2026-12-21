@@ -350,6 +350,48 @@ def test_suggest_finds_every_surveyed_bill_number_shape_too(
     assert identifier in [h["identifier"] for h in r["results"]]
 
 
+# OPEN-1787: D.C. writes council period, hyphen, number. A separate fixture so the shared shapes keep their ids.
+_DC_BILLS = [
+    ("B 26-0663", ["B 26-0663", "b 26-0663", "B26-0663"]),
+    ("PR 26-0869", ["PR 26-0869", "pr26-0869"]),
+    ("CER 26-0001", ["CER 26-0001"]),
+]
+
+
+@pytest.fixture
+def dc_bills(built, api):
+    for n, (identifier, _) in enumerate(_DC_BILLS, start=200):
+        _bill(built, "ak", n, identifier, f"Council fixture {n}")
+    assert api.post("/ddp/search/refresh").status_code == 200
+    return built
+
+
+@pytest.mark.parametrize(
+    "identifier,query",
+    [(i, q) for i, queries in _DC_BILLS for q in queries],
+)
+def test_search_exact_finds_a_dc_hyphenated_bill_number(
+    dc_bills, api, identifier, query
+):
+    hits = api.get("/ddp/search", params={"q": query, "jurisdiction": ["AK"]}).json()[
+        "exact"
+    ]
+    assert [h["identifier"] for h in hits] == [identifier]
+
+
+@pytest.mark.parametrize(
+    "identifier,query",
+    [(i, q) for i, queries in _DC_BILLS for q in queries],
+)
+def test_suggest_finds_a_dc_hyphenated_bill_number_too(
+    dc_bills, api, identifier, query
+):
+    r = api.get(
+        "/ddp/search/suggest", params={"q": query, "jurisdiction": ["AK"]}
+    ).json()
+    assert identifier in [h["identifier"] for h in r["results"]]
+
+
 @pytest.mark.parametrize(
     "q",
     [
