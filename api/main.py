@@ -15,6 +15,7 @@ from . import (
     ddp_bill_counts,
     ddp_search,
     ddp_embedding,
+    ddp_legbot,
     ddp_enrollment,
     ddp_sitemap,
     person_votes,
@@ -33,6 +34,7 @@ app.include_router(events.router)
 app.include_router(ddp_search.router)
 app.include_router(ddp_bill_counts.router)
 app.include_router(ddp_embedding.router)
+app.include_router(ddp_legbot.router)
 app.include_router(ddp_sitemap.router)
 app.include_router(ddp_enrollment.router)
 app.add_middleware(

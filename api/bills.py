@@ -270,19 +270,11 @@ class BillPagination(Pagination):
         version_obj.version_date = version.date or None
 
     @classmethod
-    def postprocess_includes(cls, obj, data, includes, *, detail=False):
-        """
-        Attach archived raw_text (OPEN-13) and diff_from_previous_version to every
-        classifiable version's preferred link (OPEN-118; originally just the latest version
-        and the one immediately before it, per PLAN-bill-document-provenance.md Phase 8's
-        bill_changelog work, ddp-infra "excellent news" fix 2026-07-30) -- single-bill detail
-        queries only, a paginated /bills list never gets full document text, to keep response
-        size bounded.
-        """
-        if not detail or BillInclude.versions not in includes or not data.versions:
-            return
-
-        db = object_session(data)
+    def _version_lineage(cls, db, data):
+        """The rule that places a bill's versions (OPEN-92, OPEN-422, OPEN-1414, OPEN-1498), shared by the bill detail
+        and /ddp/legbot/latest-versions so the two cannot disagree: (ordered, unplaced, stage_of, stored). `ordered`
+        is the placed versions oldest first (its last item is `latest`); `unplaced(version)` is True for a version
+        outside it; `stored` is _stored_version_values' first item."""
         stored, flagged, not_versions = cls._stored_version_values(db, data)
 
         jurisdiction_name = data.legislative_session.jurisdiction.name
@@ -352,6 +344,23 @@ class BillPagination(Pagination):
             and any(cls._archived_row_for(db, data, v) for v in ordered[:-1])
         ):
             textless_papers.add(id(ordered.pop()))
+        return ordered, unplaced, stage_of, stored
+
+    @classmethod
+    def postprocess_includes(cls, obj, data, includes, *, detail=False):
+        """
+        Attach archived raw_text (OPEN-13) and diff_from_previous_version to every
+        classifiable version's preferred link (OPEN-118; originally just the latest version
+        and the one immediately before it, per PLAN-bill-document-provenance.md Phase 8's
+        bill_changelog work, ddp-infra "excellent news" fix 2026-07-30) -- single-bill detail
+        queries only, a paginated /bills list never gets full document text, to keep response
+        size bounded.
+        """
+        if not detail or BillInclude.versions not in includes or not data.versions:
+            return
+
+        db = object_session(data)
+        ordered, unplaced, stage_of, stored = cls._version_lineage(db, data)
         # DDP: STAGE_UNKNOWN versions stay out of latest/previous and the diff lineage, and
         # keep NO link-level raw_text or diff (LegBot's readers take versions[-1]/[-2] and
         # must not start seeing them). They are still archived documents, though; expose
