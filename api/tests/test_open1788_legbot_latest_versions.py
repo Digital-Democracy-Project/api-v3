@@ -266,3 +266,19 @@ def test_filters_and_limits(client):
     assert empty == {"results": [], "session_bill_count": 0, "next_after": None}
     page = client.get(ROUTE, params=PARAMS).json()
     assert "raw_text" not in str(page) and "archived_raw_text" not in str(page)
+
+
+def test_a_latest_version_with_no_archived_document_is_listed_with_null_document(
+    client,
+):
+    """pm-review: an undecided newest paper with no stored document stays latest (OPEN-422 only demotes a flagged
+    one); the route answers with a null document id and 0 characters, not an error."""
+    with _temp_bill(
+        "HB 9841", [_with_text(INTRODUCED), _no_document(BLANK)]
+    ) as bill_id:
+        row = _row(client, bill_id.removeprefix("ocd-bill/"))
+        assert row["latest_version"]["note"] == BLANK
+        assert row["latest_version"]["archived_document_id"] is None
+        assert row["latest_version"]["archived_updated_at"] is None
+        assert row["latest_version"]["text_chars"] == 0
+        _same_as_detail(client, row)
