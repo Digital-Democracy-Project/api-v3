@@ -4,6 +4,7 @@ Uses its own two jurisdictions (Alaska and Wyoming, which conftest's shared fixt
 and removes every row it creates, so it cannot change the counts other test modules assert on.
 """
 import datetime as dt
+import re
 
 import pytest
 from fastapi import FastAPI
@@ -349,6 +350,48 @@ def test_suggest_finds_every_surveyed_bill_number_shape_too(
     assert identifier in [h["identifier"] for h in r["results"]]
 
 
+# OPEN-1787: D.C. writes council period, hyphen, number. A separate fixture so the shared shapes keep their ids.
+_DC_BILLS = [
+    ("B 26-0663", ["B 26-0663", "b 26-0663", "B26-0663"]),
+    ("PR 26-0869", ["PR 26-0869", "pr26-0869"]),
+    ("CER 26-0001", ["CER 26-0001"]),
+]
+
+
+@pytest.fixture
+def dc_bills(built, api):
+    for n, (identifier, _) in enumerate(_DC_BILLS, start=200):
+        _bill(built, "ak", n, identifier, f"Council fixture {n}")
+    assert api.post("/ddp/search/refresh").status_code == 200
+    return built
+
+
+@pytest.mark.parametrize(
+    "identifier,query",
+    [(i, q) for i, queries in _DC_BILLS for q in queries],
+)
+def test_search_exact_finds_a_dc_hyphenated_bill_number(
+    dc_bills, api, identifier, query
+):
+    hits = api.get("/ddp/search", params={"q": query, "jurisdiction": ["AK"]}).json()[
+        "exact"
+    ]
+    assert [h["identifier"] for h in hits] == [identifier]
+
+
+@pytest.mark.parametrize(
+    "identifier,query",
+    [(i, q) for i, queries in _DC_BILLS for q in queries],
+)
+def test_suggest_finds_a_dc_hyphenated_bill_number_too(
+    dc_bills, api, identifier, query
+):
+    r = api.get(
+        "/ddp/search/suggest", params={"q": query, "jurisdiction": ["AK"]}
+    ).json()
+    assert identifier in [h["identifier"] for h in r["results"]]
+
+
 @pytest.mark.parametrize(
     "q",
     [
@@ -387,6 +430,361 @@ def test_the_bill_number_gate_rejects_ordinary_queries(q):
     assert not ddp_search._likely_bill_id.fullmatch(q)
 
 
+# OPEN-1787: every identifier shape stored anywhere (replica 2026-12-21: 285 digit-normalised shapes over all
+# 52 jurisdictions, each digit written as 9), and the gate as it was before the change.
+_OLD_GATE = re.compile(
+    r"(?:[A-Za-z]\.?[ \t]?){1,7}[ \t]*-?[ \t]*\d{1,5}[A-Za-z]{0,2}"
+    r"|(?:[A-Za-z]\.?){1,7}[\s-]+[A-Za-z]{1,2}"
+)
+_DC_SHAPES = {"B 99-9999", "PR 99-9999", "CER 99-9999"}
+_STORED_SHAPES = [
+    "9999DP",
+    "9999SS",
+    "9999XD",
+    "9999XS",
+    "9999YH",
+    "A 99",
+    "A 999",
+    "A 9999",
+    "A 99999",
+    "AB 9",
+    "AB 99",
+    "AB 999",
+    "AB 9999",
+    "ACA 9",
+    "ACA 99",
+    "ACR 9",
+    "ACR 99",
+    "ACR 999",
+    "AJR 9",
+    "AJR 99",
+    "AJR 999",
+    "AR 9",
+    "AR 99",
+    "AR 999",
+    "B 9",
+    "B 99-9999",
+    "B 999",
+    "B 9999",
+    "C 9",
+    "C 999",
+    "C 9999",
+    "CACR 9",
+    "CACR 99",
+    "CER 99-9999",
+    "E 9",
+    "E 999",
+    "E 9999",
+    "GM 9",
+    "GM 999",
+    "GM 9999",
+    "GRP 9",
+    "H 9",
+    "H 99",
+    "H 999",
+    "H 9999",
+    "HB 9",
+    "HB 99",
+    "HB 999",
+    "HB 9999",
+    "HB 9999E",
+    "HB 99A",
+    "HB 99B",
+    "HB 99C",
+    "HB 9A",
+    "HB 9B",
+    "HB 9C",
+    "HB 9D",
+    "HB 9F",
+    "HC 9",
+    "HC 99",
+    "HC 9999",
+    "HCM 9999",
+    "HCONRES 9",
+    "HCONRES 99",
+    "HCONRES 999",
+    "HCR 9",
+    "HCR 99",
+    "HCR 999",
+    "HCR 9999",
+    "HD 99",
+    "HD 999",
+    "HD 9999",
+    "HF 9",
+    "HF 99",
+    "HF 999",
+    "HF 9999",
+    "HJ 9",
+    "HJ 99",
+    "HJ 999",
+    "HJ 9999",
+    "HJM 9",
+    "HJM 99",
+    "HJM 999",
+    "HJM 9999",
+    "HJR 9",
+    "HJR 99",
+    "HJR 999",
+    "HJR 9999",
+    "HJR 99D",
+    "HJR 99F",
+    "HJR 9F",
+    "HJR A",
+    "HJR AA",
+    "HJR B",
+    "HJR BB",
+    "HJR C",
+    "HJR CC",
+    "HJR D",
+    "HJR E",
+    "HJR F",
+    "HJR G",
+    "HJR H",
+    "HJR I",
+    "HJR J",
+    "HJR K",
+    "HJR L",
+    "HJR M",
+    "HJR N",
+    "HJR O",
+    "HJR P",
+    "HJR Q",
+    "HJR R",
+    "HJR S",
+    "HJR T",
+    "HJR U",
+    "HJR V",
+    "HJR W",
+    "HJR X",
+    "HJR Y",
+    "HJR Z",
+    "HJRCA 9",
+    "HJRCA 99",
+    "HJRES 9",
+    "HJRES 99",
+    "HJRES 999",
+    "HM 9",
+    "HM 99",
+    "HM 999",
+    "HM 9999",
+    "HM 9C",
+    "HMR 9999",
+    "HP 9",
+    "HP 99",
+    "HP 999",
+    "HP 9999",
+    "HR 9",
+    "HR 99",
+    "HR 999",
+    "HR 9999",
+    "HR 99999",
+    "HR 9999C",
+    "HR 99C",
+    "HR 9C",
+    "HRES 9",
+    "HRES 99",
+    "HRES 999",
+    "HRES 9999",
+    "HS 9",
+    "HSB 9",
+    "HSB 99",
+    "HSB 999",
+    "HSCR 9",
+    "HSR 9",
+    "J 99",
+    "J 999",
+    "J 9999",
+    "JR 9",
+    "JR 999",
+    "JRH 9",
+    "JRH 99",
+    "JRS 9",
+    "JRS 99",
+    "K 99",
+    "K 999",
+    "K 9999",
+    "LB 9",
+    "LB 99",
+    "LB 999",
+    "LB 9999",
+    "LB 9999A",
+    "LB 999A",
+    "LB 99A",
+    "LC 9",
+    "LC 99",
+    "LC 999",
+    "LC 9999",
+    "LD 9",
+    "LD 99",
+    "LD 999",
+    "LD 9999",
+    "LR 9",
+    "LR 99",
+    "LR 999",
+    "LR 999CA",
+    "LR 99CA",
+    "LR 9CA",
+    "PR 9",
+    "PR 99-9999",
+    "R 9",
+    "R 999",
+    "R 9999",
+    "S 9",
+    "S 99",
+    "S 999",
+    "S 9999",
+    "S 99999",
+    "SB 9",
+    "SB 99",
+    "SB 999",
+    "SB 9999",
+    "SB 9999E",
+    "SB 99A",
+    "SB 99C",
+    "SB 9A",
+    "SB 9B",
+    "SB 9C",
+    "SB 9D",
+    "SB 9E",
+    "SB 9F",
+    "SC 9",
+    "SC 999",
+    "SCA 9",
+    "SCM 9999",
+    "SCONRES 9",
+    "SCONRES 99",
+    "SCR 9",
+    "SCR 99",
+    "SCR 999",
+    "SCR 9999",
+    "SD 9",
+    "SD 99",
+    "SD 999",
+    "SD 9999",
+    "SF 9",
+    "SF 99",
+    "SF 999",
+    "SF 9999",
+    "SJ 9",
+    "SJ 99",
+    "SJ 999",
+    "SJ 9999",
+    "SJM 9",
+    "SJM 999",
+    "SJM 9999",
+    "SJR 9",
+    "SJR 99",
+    "SJR 999",
+    "SJR 9999",
+    "SJR 9F",
+    "SJR A",
+    "SJR B",
+    "SJR C",
+    "SJR D",
+    "SJR E",
+    "SJR F",
+    "SJR G",
+    "SJR H",
+    "SJR I",
+    "SJR J",
+    "SJR K",
+    "SJR L",
+    "SJR M",
+    "SJR N",
+    "SJR O",
+    "SJRCA 9",
+    "SJRCA 99",
+    "SJRES 9",
+    "SJRES 99",
+    "SJRES 999",
+    "SM 9",
+    "SM 99",
+    "SM 999",
+    "SM 9999",
+    "SM 9C",
+    "SMR 9999",
+    "SN 9",
+    "SN 99",
+    "SN 999",
+    "SP 9",
+    "SP 99",
+    "SP 999",
+    "SPB 9999",
+    "SR 9",
+    "SR 99",
+    "SR 999",
+    "SR 9999",
+    "SR 99B",
+    "SR 9C",
+    "SRES 9",
+    "SRES 99",
+    "SRES 999",
+    "SRES 9999",
+    "SRM 9",
+    "SSB 9999",
+    "SSCR 9",
+]
+
+
+def test_the_stored_shapes_list_holds_every_dc_shape():
+    assert _DC_SHAPES <= set(_STORED_SHAPES)
+    assert len(_STORED_SHAPES) == len(set(_STORED_SHAPES))
+
+
+def test_only_the_digits_first_shapes_are_still_rejected():
+    """Five stored shapes start with the digits (no letter prefix) and were never accepted; unchanged here."""
+    rejected = {
+        s for s in _STORED_SHAPES if not ddp_search._likely_bill_id.fullmatch(s)
+    }
+    assert rejected == {"9999DP", "9999SS", "9999XD", "9999XS", "9999YH"}
+
+
+@pytest.mark.parametrize("shape", _STORED_SHAPES)
+def test_the_gate_treats_every_stored_shape_as_before_except_dc(shape):
+    """Only the D.C. hyphenated shapes flip (rejected before, accepted now); no other stored shape has a
+    hyphen, and every other shape keeps its old answer, whether accepted or rejected."""
+    now = bool(ddp_search._likely_bill_id.fullmatch(shape))
+    if shape in _DC_SHAPES:
+        assert not _OLD_GATE.fullmatch(shape) and now
+    else:
+        assert now == bool(_OLD_GATE.fullmatch(shape))
+
+
+@pytest.mark.parametrize(
+    "q",
+    ["B 26-0663", "PR 26-0869", "CER 26-0001", "b 26-0663", "B26-0663", "R 26-0123"],
+)
+def test_the_bill_number_gate_accepts_dc_hyphenated_numbers(q):
+    assert ddp_search._likely_bill_id.fullmatch(q)
+
+
+@pytest.mark.parametrize(
+    "q",
+    [
+        "2026-12",
+        "555-1234",
+        "e-mail 5",
+        "e-mail",
+        "26-0663",
+        "B 26-",
+        "B 26-0663-1",
+        "B 26--0663",
+        "B 26 -0663 x",
+        "B 123456-1",
+        "B 1-123456",
+    ],
+)
+def test_the_bill_number_gate_rejects_dates_phones_and_malformed_hyphen_numbers(q):
+    assert not ddp_search._likely_bill_id.fullmatch(q)
+
+
+@pytest.mark.parametrize("q", ["covid-19", "COVID 19", "B-26"])
+def test_the_gate_keeps_its_old_generous_answer_on_letters_digits_phrases(q):
+    """These were accepted before this change and still are (the gate only guards one cheap equality
+    lookup); the change must not alter them."""
+    assert ddp_search._likely_bill_id.fullmatch(q) and _OLD_GATE.fullmatch(q)
+
+
 def test_the_bill_number_gate_is_fast_on_pathological_whitespace():
     """The two adjacent whitespace quantifiers must not turn a long run of spaces into a stall: a query is
     at most 200 characters (MAX_QUERY_CHARS), so the worst case here is the longest accepted query."""
@@ -396,6 +794,10 @@ def test_the_bill_number_gate_is_fast_on_pathological_whitespace():
     assert not ddp_search._likely_bill_id.fullmatch("A" + " " * 198 + "1x3")
     assert not ddp_search._likely_bill_id.fullmatch("HB" + " " * 190 + "x1y")
     assert not ddp_search._likely_bill_id.fullmatch(" " * 200)
+    assert not ddp_search._likely_bill_id.fullmatch("A" + " " * 190 + "1-2-3")
+    assert not ddp_search._likely_bill_id.fullmatch(
+        "A" + " " * 180 + "1" * 5 + "-" + "1" * 6
+    )
     assert time.monotonic() - started < 1.0
 
 
