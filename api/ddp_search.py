@@ -42,9 +42,11 @@ WORD_SIMILARITY_THRESHOLD = "0.5"
 # letter) | HCONRES 135, SJRES 9 (US prefixes run to 7 letters) | HJR A, HJR AA (MI numbers some
 # resolutions by letter alone), plus how people type them: H.R. 1, H. R. 1, H.J. Res. 1, HB-1C. A
 # prefix is up to 7 letters, each optionally followed by a dot and a space; the letter-only shape needs
-# a space or hyphen, so a bare word is never taken for a bill number.
+# a space or hyphen, so a bare word is never taken for a bill number. OPEN-1787: D.C. writes "B 26-0663",
+# "PR 26-0869", "CER 26-0001" (council period, hyphen, number; the only stored identifiers with a hyphen), so one
+# optional hyphen and second digit group may follow the first; every other shape is accepted or rejected as before.
 _likely_bill_id = re.compile(
-    r"(?:[A-Za-z]\.?[ \t]?){1,7}[ \t]*-?[ \t]*\d{1,5}[A-Za-z]{0,2}"
+    r"(?:[A-Za-z]\.?[ \t]?){1,7}[ \t]*-?[ \t]*\d{1,5}(?:-\d{1,5})?[A-Za-z]{0,2}"
     r"|(?:[A-Za-z]\.?){1,7}[\s-]+[A-Za-z]{1,2}"
 )
 
