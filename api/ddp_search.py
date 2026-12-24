@@ -19,7 +19,7 @@ from .bill_types import (
     BILL_TYPES,
     EXCLUDE_INTRODUCED_DRAFTS_HELP,
     SQL_IS_BILL_TYPE,
-    SQL_IS_NOT_INTRODUCED_DRAFT,
+    SQL_IS_NOT_INTRODUCED_DRAFT_ROW,
 )
 from .auth import apikey_auth
 from .schemas import StageGroup
@@ -75,8 +75,7 @@ _SESSION_FILTER = (
 _BILL_TYPE_FILTER = (
     "AND (NOT CAST(:bill_types_only AS boolean) OR EXISTS ("
     f"SELECT 1 FROM opencivicdata_bill b WHERE b.id = s.bill_id AND {SQL_IS_BILL_TYPE}))"
-    " AND (NOT CAST(:exclude_introduced_drafts AS boolean) OR EXISTS ("
-    f"SELECT 1 FROM opencivicdata_bill b WHERE b.id = s.bill_id AND {SQL_IS_NOT_INTRODUCED_DRAFT}))"
+    f" AND {SQL_IS_NOT_INTRODUCED_DRAFT_ROW}"
 )
 
 # BROKER-539: with `stage_group`, only bills whose stored stage_group is one of the given values (a bill the fill has

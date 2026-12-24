@@ -19,6 +19,7 @@ from .test_ddp_search import (  # noqa: F401 (fixtures)
     AK,
     SESSIONS,
     T0,
+    WY,
     _ids,
     api,
     world,
@@ -187,6 +188,25 @@ def test_search_leaves_out_an_introduced_draft(searchable):
     )[1]
     assert DRAFT not in text_hits and {INTRODUCED, WAITING, COMPANION} <= text_hits
     assert _search(searchable, q="LC 80", bill_types_only="true")[0] == set()
+
+
+def test_search_checks_every_state_that_has_a_draft_relation(searchable, monkeypatch):
+    """API-18: search reads the link table alone, so it must still hide drafts in exactly the states with a relation."""
+    both = dict(
+        q="pathology", jurisdiction=["ak", "wy"], bill_types_only="true", limit=100
+    )
+    _, text_ids, names = _search(searchable, **both)
+    for found in (text_ids, names):
+        assert (
+            DRAFT not in found and WY_REPLACED in found
+        )  # Wyoming's rules name no draft relation here
+    monkeypatch.setattr(
+        bill_types, "INTRODUCED_DRAFT_LINKS", [f"{AK}#replaces", f"{WY}#replaces"]
+    )
+    _, text_ids, names = _search(searchable, **both)
+    for found in (text_ids, names):
+        assert DRAFT not in found and WY_REPLACED not in found
+        assert {INTRODUCED, WY_REPLACING, WAITING, COMPANION} <= found
 
 
 def test_suggest_leaves_out_an_introduced_draft(searchable):
