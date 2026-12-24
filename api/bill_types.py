@@ -94,14 +94,15 @@ EXCLUDE_INTRODUCED_DRAFTS_HELP = (
     "without the bill-type rule of `bill_types_only`, which implies it). Off by default."
 )
 
-# For raw SQL over opencivicdata_bill aliased `b`: not a draft's record that a bill has since been introduced from. The
-# link is resolved by the importer only within the bill's own jurisdiction and session. Bind :draft_links to
-# INTRODUCED_DRAFT_LINKS.
-SQL_IS_NOT_INTRODUCED_DRAFT = (
+# The same rule for raw SQL over ddp_bill_search aliased `s`, applied when :exclude_introduced_drafts is true: not a
+# draft's record that a bill has since been introduced from. The link is resolved by the importer only within the bill's
+# own jurisdiction and session, and `s.jurisdiction_id` is that jurisdiction. Bind :draft_links to
+# INTRODUCED_DRAFT_LINKS. API-18: it reads the link table alone, once per query; looking the bill and its session up for
+# every match made a common word's search about twice as slow.
+SQL_IS_NOT_INTRODUCED_DRAFT_ROW = (
     "NOT EXISTS (SELECT 1 FROM opencivicdata_relatedbill r"
-    " JOIN opencivicdata_legislativesession ls ON ls.id = b.legislative_session_id"
-    " WHERE r.related_bill_id = b.id"
-    " AND ls.jurisdiction_id || '#' || r.relation_type = ANY(CAST(:draft_links AS text[])))"
+    " WHERE r.related_bill_id = s.bill_id AND CAST(:exclude_introduced_drafts AS boolean)"
+    " AND s.jurisdiction_id || '#' || r.relation_type = ANY(CAST(:draft_links AS text[])))"
 )
 
 
