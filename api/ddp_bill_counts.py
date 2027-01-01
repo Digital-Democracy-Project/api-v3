@@ -13,13 +13,13 @@ from sqlalchemy import func
 from sqlalchemy.orm import Session
 
 from .auth import apikey_auth
+from .jurisdiction_codes import jurisdiction_code
 from .bill_types import (
     EXCLUDE_INTRODUCED_DRAFTS_HELP,
     is_bill_type_clause,
     is_not_introduced_draft_clause,
 )
 from .db import get_db, models
-from .ddp_search import _abbr
 
 router = APIRouter(prefix="/ddp/bill-counts", tags=["ddp-bill-counts"])
 
@@ -37,13 +37,6 @@ class BillCounts(BaseModel):
     total: int
     jurisdictions: List[JurisdictionCount]
     sessions: List[SessionCount]
-
-
-def _code(jurisdiction_id: str) -> str:
-    try:
-        return _abbr(jurisdiction_id).lower()
-    except KeyError:  # a jurisdiction the metadata does not know: its id stands in
-        return jurisdiction_id
 
 
 @router.get("", response_model=BillCounts)
@@ -79,7 +72,7 @@ def bill_counts(
 
     sessions = [
         SessionCount(
-            jurisdiction=_code(s.jurisdiction_id),
+            jurisdiction=jurisdiction_code(s.jurisdiction_id),
             session=s.identifier,
             count=counts.get(s.id, 0),
         )
